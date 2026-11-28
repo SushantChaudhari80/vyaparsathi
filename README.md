@@ -18,6 +18,9 @@ Spring Boot REST backend for the single-distributor / multiple-retailer applicat
 | POST | `/api/v1/auth/login` | Public |
 | POST | `/api/v1/auth/refresh` | Public |
 | POST | `/api/v1/auth/logout` | Public |
+| POST | `/api/v1/devices/tokens` | Authenticated |
+| GET | `/api/v1/devices/tokens` | Authenticated |
+| DELETE | `/api/v1/devices/tokens/{id}` | Authenticated |
 | GET | `/api/v1/categories` | Authenticated |
 | GET | `/api/v1/products` | Authenticated |
 | POST | `/api/v1/admin/categories` | ADMIN |
@@ -62,10 +65,11 @@ curl -X POST http://localhost:8080/api/v1/auth/login \
 
 Use the returned access token as `Authorization: Bearer <token>`.
 
-All API routes require a valid JWT except login, refresh, the one-time bootstrap
-endpoint, and the health check. Authorization roles are enforced on
-administrator and retailer operations. Flyway owns schema changes; Hibernate
-does not create or alter database tables. Database operations use Hibernate's
+All application API routes require a valid JWT except login, refresh, the
+one-time bootstrap endpoint, and the health check. Swagger UI and its OpenAPI
+document are public. Authorization roles are enforced on administrator and
+retailer operations. Flyway owns schema changes; Hibernate does not create or
+alter database tables. Database operations use Hibernate's
 JPA `EntityManager` with native PostgreSQL queries to preserve the existing
 schema and PostgreSQL-specific behavior.
 
@@ -76,6 +80,23 @@ Start the application and open Swagger UI at
 at `http://localhost:8080/v3/api-docs`. Use the **Authorize** button in Swagger
 UI to enter an access token returned by `/api/v1/auth/login`; protected
 operations are documented with JWT bearer authentication.
+
+## Manage FCM device tokens
+
+Register or refresh the current device token with a JWT. The user ID is taken
+from the JWT, and the token is not included in list responses:
+
+```bash
+curl -X POST http://localhost:8080/api/v1/devices/tokens \
+ -H 'Authorization: Bearer ACCESS_TOKEN' \
+ -H 'Content-Type: application/json' \
+ -d '{"fcmToken":"FCM_REGISTRATION_TOKEN","platform":"ANDROID","deviceName":"My phone"}'
+```
+
+Use `GET /api/v1/devices/tokens` to list the signed-in user's active devices.
+Deactivate a device using the returned `id` with
+`DELETE /api/v1/devices/tokens/{id}`. Registering an existing FCM token again
+refreshes its metadata and associates it with the currently authenticated user.
 
 ## Create retailer (ADMIN token required)
 
@@ -89,6 +110,7 @@ Create categories using `/api/v1/admin/categories`, then create products using `
 
 ## Business rules
 - One distributor; multiple retailer accounts.
+- Device tokens are managed under the authenticated user's identity.
 - Common selling price for every retailer.
 - COD only; no inventory or stock deduction module.
 - Retailer identity is taken from JWT, not a client-supplied retailer ID.
@@ -100,7 +122,7 @@ Create categories using `/api/v1/admin/categories`, then create products using `
 This is a working starter backend, not a fully audited production deployment. Before public launch:
 - Add integration tests and load/security testing.
 - Implement a scheduled/background outbox worker using Firebase Admin SDK, with retry/backoff and invalid-token cleanup. The database outbox is created, but actual FCM delivery is not yet wired.
-- Add device-token registration endpoints, password reset/change, login throttling and account lockout enforcement.
+- Add password reset/change, login throttling and account lockout enforcement.
 - Add retailer profile/address CRUD, pagination, dashboard/reporting and audit-event writes.
 - Configure TLS, reverse proxy, firewall, least-privilege DB account, secret manager, backups and restore drills.
 - Validate GST/tax/invoice rules with the business accountant.
