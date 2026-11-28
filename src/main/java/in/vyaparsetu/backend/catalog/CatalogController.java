@@ -7,6 +7,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,7 +17,9 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -31,9 +34,13 @@ import java.util.Objects;
 public class CatalogController {
 
     private final JpaQueryExecutor database;
+    private final ProductImageStorageService imageStorage;
 
-    public CatalogController(JpaQueryExecutor database) {
+    public CatalogController(
+            JpaQueryExecutor database,
+            ProductImageStorageService imageStorage) {
         this.database = database;
+        this.imageStorage = imageStorage;
     }
 
     public record Category(@NotBlank String name, Long parentId, String description) {
@@ -99,7 +106,12 @@ public class CatalogController {
                 """
                         SELECT p.id, p.sku, p.product_name, p.description, p.brand_name,
                                p.selling_price, p.mrp, p.tax_rate, p.min_order_quantity,
-                               p.quantity_step, p.category_id, c.name, p.unit_id, u.name, u.symbol
+                               p.quantity_step, p.category_id, c.name, p.unit_id, u.name, u.symbol,
+                               (SELECT pi.image_url
+                                FROM product_images pi
+                                WHERE pi.product_id = p.id
+                                ORDER BY pi.is_primary DESC, pi.display_order, pi.id
+                                LIMIT 1)
                         FROM products p
                         JOIN product_categories c ON c.id = p.category_id
                         JOIN units u ON u.id = p.unit_id
@@ -137,15 +149,29 @@ public class CatalogController {
             product.put("unitId", ((Number) row[12]).longValue());
             product.put("unitName", row[13]);
             product.put("unitSymbol", row[14]);
+            product.put("imageUrl", Objects.toString(row[15], ""));
             products.add(product);
         }
         return products;
     }
 
-    @PostMapping("/admin/products")
+    @PostMapping(value = "/admin/products", consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
     public Map<String, Object> createProduct(@Valid @RequestBody Product product) {
+        return createProductRecord(product, null);
+    }
+
+    @PostMapping(value = "/admin/products", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public Map<String, Object> createProductWithImage(
+            @Valid @RequestPart("product") Product product,
+            @RequestPart(value = "image", required = false) MultipartFile image) {
+        return createProductRecord(product, image);
+    }
+
+    private Map<String, Object> createProductRecord(Product product, MultipartFile image) {
         long id = database.insertAndGetId(
                 """
                         INSERT INTO products(
@@ -165,6 +191,18 @@ public class CatalogController {
                 defaultValue(product.taxRate(), BigDecimal.ZERO),
                 defaultValue(product.minOrderQuantity(), BigDecimal.ONE),
                 defaultValue(product.quantityStep(), BigDecimal.ONE));
+
+        if (image != null && !image.isEmpty()) {
+            String imageUrl = imageStorage.store(image);
+            database.execute(
+                    """
+                            INSERT INTO product_images(product_id, image_url, alt_text, is_primary)
+                            VALUES (?, ?, ?, TRUE)
+                            """,
+                    id,
+                    imageUrl,
+                    product.productName());
+        }
         return Map.of("id", id, "message", "Product created");
     }
 

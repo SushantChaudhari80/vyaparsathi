@@ -6,6 +6,11 @@ spring:
   application:
     name: vyaparsetu-backend
 
+  servlet:
+    multipart:
+      max-file-size: ${MAX_UPLOAD_SIZE:5MB}
+      max-request-size: ${MAX_UPLOAD_SIZE:5MB}
+
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
@@ -34,6 +39,10 @@ management:
         include: health,info
 
 app:
+  upload:
+    directory: ${UPLOAD_DIRECTORY:uploads}
+    public-path: ${UPLOAD_PUBLIC_PATH:/uploads}
+
   jwt:
     secret: ${JWT_SECRET}
     access-token-minutes: ${JWT_ACCESS_MINUTES:30}
