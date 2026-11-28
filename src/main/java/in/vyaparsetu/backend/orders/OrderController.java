@@ -113,11 +113,10 @@ public class OrderController {
         for (Item item : request.items()) {
             List<Object[]> rows = database.query(
                     """
-                            SELECT p.id, p.product_name, p.sku, p.selling_price, p.tax_rate,
-                                   p.min_order_quantity, p.quantity_step, u.name
+                            SELECT p.id, p.product_name, p.selling_price, u.name
                             FROM products p
                             JOIN units u ON u.id = p.unit_id
-                            WHERE p.id = ? AND p.is_active AND p.deleted_at IS NULL
+                            WHERE p.id = ?
                             """,
                     item.productId());
 
@@ -126,19 +125,11 @@ public class OrderController {
             }
 
             Object[] product = rows.get(0);
-            BigDecimal price = (BigDecimal) product[3];
-            BigDecimal taxRate = (BigDecimal) product[4];
-            BigDecimal minimumQuantity = (BigDecimal) product[5];
-            BigDecimal quantityStep = (BigDecimal) product[6];
-            if (item.quantity().compareTo(minimumQuantity) < 0
-                    || item.quantity().remainder(quantityStep).compareTo(BigDecimal.ZERO) != 0) {
-                throw new IllegalArgumentException("Invalid quantity for " + product[1]);
-            }
+            BigDecimal price = (BigDecimal) product[2];
 
             BigDecimal lineSubtotal = price.multiply(item.quantity())
                     .setScale(2, RoundingMode.HALF_UP);
-            BigDecimal lineTax = lineSubtotal.multiply(taxRate)
-                    .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+            BigDecimal lineTax = BigDecimal.ZERO;
             BigDecimal lineTotal = lineSubtotal.add(lineTax);
 
             database.execute(
@@ -153,11 +144,11 @@ public class OrderController {
                     orderId,
                     product[0],
                     product[1],
-                    product[2],
-                    product[7],
+                    null,
+                    product[3],
                     item.quantity(),
                     price,
-                    taxRate,
+                    BigDecimal.ZERO,
                     lineSubtotal,
                     lineTax,
                     lineTotal);
