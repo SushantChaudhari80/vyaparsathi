@@ -1,13 +1,18 @@
 package in.vyaparsetu.backend.catalog;
 
 import in.vyaparsetu.backend.persistence.JpaQueryExecutor;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.Validator;
+import jakarta.validation.ConstraintViolation;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -35,27 +41,33 @@ public class CatalogController {
 
     private final JpaQueryExecutor database;
     private final ProductImageStorageService imageStorage;
+    private final ObjectMapper objectMapper;
+    private final Validator validator;
 
     public CatalogController(
             JpaQueryExecutor database,
-            ProductImageStorageService imageStorage) {
+            ProductImageStorageService imageStorage,
+            ObjectMapper objectMapper,
+            Validator validator) {
         this.database = database;
         this.imageStorage = imageStorage;
+        this.objectMapper = objectMapper;
+        this.validator = validator;
     }
 
     public record Category(@NotBlank String name, Long parentId, String description) {
     }
 
     public record Product(
-            @NotNull Long categoryId,
-            @NotNull Long unitId,
+            @NotNull @Positive Long categoryId,
+            @NotNull @Positive Long unitId,
             String sku,
             @NotBlank String productName,
             String description,
             String brandName,
             @NotNull @DecimalMin("0.00") BigDecimal sellingPrice,
             BigDecimal mrp,
-            BigDecimal taxRate,
+            @DecimalMin("0.00") @DecimalMax("100.00") BigDecimal taxRate,
             BigDecimal minOrderQuantity,
             BigDecimal quantityStep) {
     }
@@ -155,23 +167,29 @@ public class CatalogController {
         return products;
     }
 
-    @PostMapping(value = "/admin/products", consumes = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasRole('ADMIN')")
-    @Transactional
-    public Map<String, Object> createProduct(@Valid @RequestBody Product product) {
-        return createProductRecord(product, null);
-    }
-
-    @PostMapping(value = "/admin/products", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(value = "/admin/products", consumes = "multipart/form-data")
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
     public Map<String, Object> createProductWithImage(
-            @Valid @RequestPart("product") Product product,
+            @RequestPart("product") String productJson,
             @RequestPart(value = "image", required = false) MultipartFile image) {
+        Product product;
+        try {
+            product = objectMapper.readValue(productJson, Product.class);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalArgumentException("The 'product' field must contain valid JSON");
+        }
+        Set<ConstraintViolation<Product>> violations = validator.validate(product);
+        if (!violations.isEmpty()) {
+            ConstraintViolation<Product> violation = violations.iterator().next();
+            throw new IllegalArgumentException(
+                    violation.getPropertyPath() + ": " + violation.getMessage());
+        }
         return createProductRecord(product, image);
     }
 
     private Map<String, Object> createProductRecord(Product product, MultipartFile image) {
+        validateProductPrices(product);
         long id = database.insertAndGetId(
                 """
                         INSERT INTO products(
@@ -191,7 +209,6 @@ public class CatalogController {
                 defaultValue(product.taxRate(), BigDecimal.ZERO),
                 defaultValue(product.minOrderQuantity(), BigDecimal.ONE),
                 defaultValue(product.quantityStep(), BigDecimal.ONE));
-
         if (image != null && !image.isEmpty()) {
             String imageUrl = imageStorage.store(image);
             database.execute(
@@ -212,6 +229,7 @@ public class CatalogController {
     public Map<String, String> updateProduct(
             @PathVariable long id,
             @Valid @RequestBody Product product) {
+        validateProductPrices(product);
         int updated = database.execute(
                 """
                         UPDATE products
@@ -258,5 +276,11 @@ public class CatalogController {
 
     private static BigDecimal defaultValue(BigDecimal value, BigDecimal defaultValue) {
         return value == null ? defaultValue : value;
+    }
+
+    private static void validateProductPrices(Product product) {
+        if (product.mrp() != null && product.mrp().compareTo(product.sellingPrice()) < 0) {
+            throw new IllegalArgumentException("mrp must be greater than or equal to sellingPrice");
+        }
     }
 }

@@ -6,15 +6,10 @@ spring:
   application:
     name: vyaparsetu-backend
 
-  servlet:
-    multipart:
-      max-file-size: ${MAX_UPLOAD_SIZE:5MB}
-      max-request-size: ${MAX_UPLOAD_SIZE:5MB}
-
   datasource:
-    url: ${DB_URL}
-    username: ${DB_USERNAME}
-    password: ${DB_PASSWORD}
+    url: ${DB_URL:jdbc:postgresql://ep-dry-hall-biay7qhi-pooler.c-5.ap-southeast-1.aws.neon.tech:5432/neondb}
+    username: ${DB_USERNAME:neondb_owner}
+    password: ${DB_PASSWORD:npg_dkV5MAXs9Erc}
     driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:10}
@@ -39,16 +34,12 @@ management:
         include: health,info
 
 app:
-  upload:
-    directory: ${UPLOAD_DIRECTORY:uploads}
-    public-path: ${UPLOAD_PUBLIC_PATH:/uploads}
-
   jwt:
-    secret: ${JWT_SECRET}
+    secret: ${JWT_SECRET:UNmNi+QqPwdmLXwu+FJSWm9PDxMetaTQamyKxNyfuLo=}
     access-token-minutes: ${JWT_ACCESS_MINUTES:30}
     refresh-token-days: ${JWT_REFRESH_DAYS:14}
 
-  bootstrap-secret: ${APP_BOOTSTRAP_SECRET}
+  bootstrap-secret: ${APP_BOOTSTRAP_SECRET:APP_BOOTSTRAP_SECRET}
 
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:*}
