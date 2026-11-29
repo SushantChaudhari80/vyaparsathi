@@ -42,14 +42,19 @@ Spring Boot REST backend for the single-distributor / multiple-retailer applicat
 4. Generate JWT secret: `openssl rand -base64 48`.
 5. Place the Firebase service-account JSON at
    `src/main/resources/secret/vyaparsetu-cfd59-firebase-adminsdk-fbsvc-eae7bb382c.json`
-   or set `FIREBASE_CREDENTIALS` to its `file:` location.
+   and set `GOOGLE_APPLICATION_CREDENTIALS` to its filesystem path.
 6. Run `mvn spring-boot:run`. Flyway applies the database migrations automatically.
+
+For Render, add the JSON as a Secret File at
+`/etc/secrets/firebase-service-account.json` and set the
+`GOOGLE_APPLICATION_CREDENTIALS` environment variable to that exact path.
 
 ### Docker
 Place the service-account JSON at the path above, set `DB_PASSWORD`,
 `JWT_SECRET` and `APP_BOOTSTRAP_SECRET`, then run
 `docker compose up --build`. Compose mounts the credential read-only into the
-backend container. The credential is excluded from Git and the packaged JAR.
+backend container and sets `GOOGLE_APPLICATION_CREDENTIALS` to that path. The
+credential is excluded from Git and the packaged JAR.
 
 ## Create initial distributor admin
 Set `APP_BOOTSTRAP_SECRET` before starting the service. Then call:
