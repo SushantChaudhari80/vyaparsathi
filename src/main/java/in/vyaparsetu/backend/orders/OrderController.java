@@ -100,12 +100,14 @@ public class OrderController {
         long orderId = database.insertAndGetId(
                 """
                         INSERT INTO orders(
-                            order_number, retailer_id, delivery_address_id, customer_note
+                            order_number, retailer_id, placed_by_user_id,
+                            delivery_address_id, customer_note
                         )
-                        VALUES (?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?)
                         """,
                 orderNumber,
                 user.retailerId(),
+                user.userId(),
                 request.deliveryAddressId(),
                 request.customerNote());
 
@@ -448,12 +450,32 @@ public class OrderController {
             throw new IllegalArgumentException("Unsupported status");
         }
 
-        List<Object[]> rows = database.query("SELECT order_status FROM orders WHERE id = ?", id);
+        List<Object[]> rows = database.query(
+                """
+                        SELECT o.order_status, o.order_number,
+                               COALESCE(
+                                   o.placed_by_user_id,
+                                   (
+                                       SELECT u.id
+                                       FROM users u
+                                       WHERE u.retailer_id = o.retailer_id AND u.is_active
+                                       ORDER BY u.id
+                                       LIMIT 1
+                                   )
+                               )
+                        FROM orders o
+                        WHERE o.id = ?
+                        """,
+                id);
         if (rows.isEmpty()) {
             throw new IllegalArgumentException("Order not found");
         }
 
         String oldStatus = (String) rows.get(0)[0];
+        String orderNumber = (String) rows.get(0)[1];
+        Long retailerUserId = rows.get(0)[2] == null
+                ? null
+                : ((Number) rows.get(0)[2]).longValue();
         if (!STATUS_TRANSITIONS.getOrDefault(oldStatus, List.of()).contains(request.status())) {
             throw new IllegalArgumentException("Invalid status transition");
         }
@@ -489,6 +511,24 @@ public class OrderController {
                 request.status(),
                 user.userId(),
                 request.remarks());
+        database.execute(
+                """
+                        INSERT INTO notification_outbox(
+                            event_type, aggregate_type, aggregate_id,
+                            recipient_user_id, payload
+                        )
+                        VALUES (
+                            'ORDER_STATUS_UPDATED', 'ORDER', ?, ?,
+                            jsonb_build_object(
+                                'orderId', ?, 'orderNumber', ?, 'status', ?
+                            )
+                        )
+                        """,
+                id,
+                retailerUserId,
+                id,
+                orderNumber,
+                request.status());
 
         return Map.of("oldStatus", oldStatus, "newStatus", request.status());
     }
@@ -501,7 +541,22 @@ public class OrderController {
             @AuthenticationPrincipal AuthPrincipal user,
             @Valid @RequestBody Payment payment) {
         List<Object[]> rows = database.query(
-                "SELECT grand_total, paid_amount FROM orders WHERE id = ? FOR UPDATE",
+                """
+                        SELECT o.grand_total, o.paid_amount, o.order_number,
+                               COALESCE(
+                                   o.placed_by_user_id,
+                                   (
+                                       SELECT u.id
+                                       FROM users u
+                                       WHERE u.retailer_id = o.retailer_id AND u.is_active
+                                       ORDER BY u.id
+                                       LIMIT 1
+                                   )
+                               )
+                        FROM orders o
+                        WHERE o.id = ?
+                        FOR UPDATE
+                        """,
                 id);
         if (rows.isEmpty()) {
             throw new IllegalArgumentException("Order not found");
@@ -509,6 +564,10 @@ public class OrderController {
 
         BigDecimal grandTotal = (BigDecimal) rows.get(0)[0];
         BigDecimal paidAmount = ((BigDecimal) rows.get(0)[1]).add(payment.amount());
+        String orderNumber = (String) rows.get(0)[2];
+        Long retailerUserId = rows.get(0)[3] == null
+                ? null
+                : ((Number) rows.get(0)[3]).longValue();
         if (paidAmount.compareTo(grandTotal) > 0) {
             throw new IllegalArgumentException("Payment exceeds balance");
         }
@@ -527,6 +586,24 @@ public class OrderController {
                 paymentStatus,
                 user.userId(),
                 id);
+        database.execute(
+                """
+                        INSERT INTO notification_outbox(
+                            event_type, aggregate_type, aggregate_id,
+                            recipient_user_id, payload
+                        )
+                        VALUES (
+                            'ORDER_PAYMENT_ADDED', 'ORDER', ?, ?,
+                            jsonb_build_object(
+                                'orderId', ?, 'orderNumber', ?, 'amount', ?
+                            )
+                        )
+                        """,
+                id,
+                retailerUserId,
+                id,
+                orderNumber,
+                payment.amount().toPlainString());
 
         return Map.of(
                 "paidAmount", paidAmount,

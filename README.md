@@ -8,7 +8,7 @@ Spring Boot REST backend for the single-distributor / multiple-retailer applicat
 - Spring Security + JWT access tokens
 - BCrypt password hashing
 - SHA-256 hashed, rotating opaque refresh tokens
-- Notification outbox table for Firebase Cloud Messaging worker integration
+- Firebase Admin SDK with a transactional notification outbox and retrying worker
 
 ## Implemented API endpoints
 
@@ -40,10 +40,16 @@ Spring Boot REST backend for the single-distributor / multiple-retailer applicat
 2. Create an empty database named `vyaparsetu`.
 3. Copy `.env.example` to `.env`, set strong secrets and export the values into your shell / IDE run configuration.
 4. Generate JWT secret: `openssl rand -base64 48`.
-5. Run `mvn spring-boot:run`. Flyway applies `V1__initial_schema.sql` automatically.
+5. Place the Firebase service-account JSON at
+   `src/main/resources/secret/vyaparsetu-cfd59-firebase-adminsdk-fbsvc-eae7bb382c.json`
+   or set `FIREBASE_CREDENTIALS` to its `file:` location.
+6. Run `mvn spring-boot:run`. Flyway applies the database migrations automatically.
 
 ### Docker
-Set `DB_PASSWORD`, `JWT_SECRET` and `APP_BOOTSTRAP_SECRET` in your environment, then run `docker compose up --build`.
+Place the service-account JSON at the path above, set `DB_PASSWORD`,
+`JWT_SECRET` and `APP_BOOTSTRAP_SECRET`, then run
+`docker compose up --build`. Compose mounts the credential read-only into the
+backend container. The credential is excluded from Git and the packaged JAR.
 
 ## Create initial distributor admin
 Set `APP_BOOTSTRAP_SECRET` before starting the service. Then call:
@@ -98,6 +104,17 @@ Deactivate a device using the returned `id` with
 `DELETE /api/v1/devices/tokens/{id}`. Registering an existing FCM token again
 refreshes its metadata and associates it with the currently authenticated user.
 
+## Firebase order notifications
+
+The backend sends an Android push to active admin devices when a retailer places
+an order, and sends pushes to the specific retailer account that placed the
+order when an admin changes its status or adds a payment. Devices must register
+their FCM token through the endpoint above. These events are written to the
+notification outbox as part of the order transaction; the worker sends them
+after commit and retries failed sends up to five times. Delivery outcomes,
+including missing device tokens, are logged in the backend console without
+printing FCM tokens or credential contents.
+
 ## Create retailer (ADMIN token required)
 
 ```bash
@@ -116,12 +133,13 @@ Create categories using `/api/v1/admin/categories`, then create products using `
 - Retailer identity is taken from JWT, not a client-supplied retailer ID.
 - Product prices and taxes are recalculated on the server at order placement.
 - Order state changes are validated in the service layer.
-- Order placement writes a `NEW_ORDER` event to `notification_outbox` in the same transaction.
+- Order placement, status changes, and payments write notification events to
+  `notification_outbox` in the same transaction.
 
 ## Production readiness checklist
 This is a working starter backend, not a fully audited production deployment. Before public launch:
 - Add integration tests and load/security testing.
-- Implement a scheduled/background outbox worker using Firebase Admin SDK, with retry/backoff and invalid-token cleanup. The database outbox is created, but actual FCM delivery is not yet wired.
+- Add cleanup for invalid or expired device tokens based on Firebase send results.
 - Add password reset/change, login throttling and account lockout enforcement.
 - Add retailer profile/address CRUD, pagination, dashboard/reporting and audit-event writes.
 - Configure TLS, reverse proxy, firewall, least-privilege DB account, secret manager, backups and restore drills.

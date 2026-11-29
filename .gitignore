@@ -3,3 +3,4 @@ target/
 *.iml
 .env
 *.log
+src/main/resources/secret/*.json

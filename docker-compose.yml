@@ -24,6 +24,9 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       APP_BOOTSTRAP_SECRET: ${APP_BOOTSTRAP_SECRET}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
+      FIREBASE_CREDENTIALS: file:/run/secrets/firebase-admin.json
+    volumes:
+      - ./src/main/resources/secret/vyaparsetu-cfd59-firebase-adminsdk-fbsvc-eae7bb382c.json:/run/secrets/firebase-admin.json:ro
     ports: ["8080:8080"]
 volumes:
   vyaparsetu_data:

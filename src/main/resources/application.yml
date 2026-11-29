@@ -34,6 +34,10 @@ management:
         include: health,info
 
 app:
+  firebase:
+    credentials: ${FIREBASE_CREDENTIALS:file:src/main/resources/secret/vyaparsetu-cfd59-firebase-adminsdk-fbsvc-eae7bb382c.json}
+  notifications:
+    poll-delay-ms: ${NOTIFICATION_POLL_DELAY_MS:5000}
   jwt:
     secret: ${JWT_SECRET:UNmNi+QqPwdmLXwu+FJSWm9PDxMetaTQamyKxNyfuLo=}
     access-token-minutes: ${JWT_ACCESS_MINUTES:30}
