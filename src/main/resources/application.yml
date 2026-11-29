@@ -7,9 +7,9 @@ spring:
     name: vyaparsetu-backend
 
   datasource:
-    url: ${DB_URL:jdbc:postgresql://ep-dry-hall-biay7qhi-pooler.c-5.ap-southeast-1.aws.neon.tech:5432/neondb}
-    username: ${DB_USERNAME:neondb_owner}
-    password: ${DB_PASSWORD:npg_dkV5MAXs9Erc}
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:10}
@@ -35,11 +35,11 @@ management:
 
 app:
   firebase:
-    credentials: ${FIREBASE_CREDENTIALS:file:src/main/resources/vyaparsetu-cfd59-firebase-adminsdk-fbsvc-eae7bb382c.json}
+    credentials: ${GOOGLE_APPLICATION_CREDENTIALS}
   notifications:
     poll-delay-ms: ${NOTIFICATION_POLL_DELAY_MS:5000}
   jwt:
-    secret: ${JWT_SECRET:UNmNi+QqPwdmLXwu+FJSWm9PDxMetaTQamyKxNyfuLo=}
+    secret: ${JWT_SECRET}
     access-token-minutes: ${JWT_ACCESS_MINUTES:30}
     refresh-token-days: ${JWT_REFRESH_DAYS:14}
 
