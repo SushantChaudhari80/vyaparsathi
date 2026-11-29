@@ -248,7 +248,6 @@ public class OrderController {
     }
 
     @GetMapping("/admin/orders/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
     public Map<String, Object> details(@PathVariable long id) {
         List<Object[]> rows = database.query(
                 """
