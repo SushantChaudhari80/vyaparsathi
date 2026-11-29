@@ -4,3 +4,11 @@ target/
 .env
 *.log
 src/main/resources/secret/*.json
+
+
+# Firebase Service Account
+src/main/resources/*firebase-adminsdk*.json
+
+# Environment files
+.env
+.env.*
