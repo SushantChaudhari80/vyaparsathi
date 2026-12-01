@@ -29,30 +29,53 @@ public class FirebaseNotificationSender {
     public BatchResponse send(NotificationOutboxMessage event, List<String> tokens)
             throws FirebaseMessagingException, JsonProcessingException {
         JsonNode payload = objectMapper.readTree(event.payload());
-        String orderNumber = payload.path("orderNumber").asText("Order " + event.aggregateId());
         String title;
         String body;
         Map<String, String> data = new HashMap<>();
         data.put("type", event.eventType());
-        data.put("orderId", Long.toString(event.aggregateId()));
-        data.put("orderNumber", orderNumber);
 
         switch (event.eventType()) {
             case "NEW_ORDER" -> {
+                String orderNumber = payload.path("orderNumber")
+                        .asText("Order " + event.aggregateId());
                 title = "New order received";
                 body = orderNumber + " was placed.";
+                data.put("orderId", Long.toString(event.aggregateId()));
+                data.put("orderNumber", orderNumber);
             }
             case "ORDER_STATUS_UPDATED" -> {
+                String orderNumber = payload.path("orderNumber")
+                        .asText("Order " + event.aggregateId());
                 String status = payload.path("status").asText();
                 title = "Order status updated";
                 body = orderNumber + " is now " + status + ".";
+                data.put("orderId", Long.toString(event.aggregateId()));
+                data.put("orderNumber", orderNumber);
                 data.put("status", status);
             }
             case "ORDER_PAYMENT_ADDED" -> {
+                String orderNumber = payload.path("orderNumber")
+                        .asText("Order " + event.aggregateId());
                 String amount = payload.path("amount").asText();
                 title = "Payment added";
                 body = "A payment of " + amount + " was added to " + orderNumber + ".";
+                data.put("orderId", Long.toString(event.aggregateId()));
+                data.put("orderNumber", orderNumber);
                 data.put("amount", amount);
+            }
+            case "PRODUCT_PRICE_UPDATED" -> {
+                String productName = payload.path("productName").asText();
+                String newPrice = payload.path("newPrice").asText();
+                title = "📢 महत्त्वाची सूचना";
+                body = "नमस्कार ग्राहकांनो,\n"
+                        + "आमच्या " + productName
+                        + " या उत्पादनाच्या किमतीत बदल करण्यात आला आहे.\n"
+                        + "नवीन किंमत: " + newPrice + "\n"
+                        + "कृपया पुढील ऑर्डर देताना नवीन किंमत लक्षात घ्यावी.\n"
+                        + "धन्यवाद! 🙏";
+                data.put("productId", Long.toString(event.aggregateId()));
+                data.put("productName", productName);
+                data.put("newPrice", newPrice);
             }
             default -> throw new IllegalArgumentException(
                     "Unsupported notification event: " + event.eventType());

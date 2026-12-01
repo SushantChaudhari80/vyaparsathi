@@ -188,6 +188,14 @@ public class CatalogController {
             @RequestPart(value = "image", required = false) MultipartFile image) {
         Product product = parseAndValidateProduct(productJson);
         byte[] imageData = readImage(image);
+        List<Object[]> existingProducts = database.query(
+                "SELECT selling_price FROM products WHERE id = ? FOR UPDATE",
+                id);
+        if (existingProducts.isEmpty()) {
+            throw new IllegalArgumentException("Product not found");
+        }
+        BigDecimal previousPrice = (BigDecimal) existingProducts.get(0)[0];
+
         int updated;
         if (image != null && !image.isEmpty()) {
             updated = database.execute(
@@ -225,6 +233,21 @@ public class CatalogController {
         }
         if (updated == 0) {
             throw new IllegalArgumentException("Product not found");
+        }
+        if (previousPrice.compareTo(product.sellingPrice()) != 0) {
+            database.execute(
+                    """
+                            INSERT INTO notification_outbox(
+                                event_type, aggregate_type, aggregate_id, payload
+                            )
+                            VALUES (
+                                'PRODUCT_PRICE_UPDATED', 'PRODUCT', ?,
+                                jsonb_build_object('productName', ?, 'newPrice', ?)
+                            )
+                            """,
+                    id,
+                    product.productName(),
+                    product.sellingPrice());
         }
         return Map.of("message", "Product updated");
     }
