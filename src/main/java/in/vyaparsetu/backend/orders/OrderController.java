@@ -228,23 +228,27 @@ public class OrderController {
         List<Object[]> rows = database.query(
                 """
                         SELECT o.id, o.order_number, o.order_status, o.payment_status,
-                               o.grand_total, o.placed_at, r.business_name, r.mobile_number
+                               o.grand_total, o.placed_at, r.business_name, r.mobile_number,
+                               a.village_city
                         FROM orders o
                         JOIN retailers r ON r.id = o.retailer_id
+                        LEFT JOIN retailer_addresses a ON a.id = o.delivery_address_id
                         ORDER BY o.placed_at DESC
                         """);
 
         List<Map<String, Object>> orders = new ArrayList<>(rows.size());
         for (Object[] row : rows) {
-            orders.add(Map.of(
-                    "id", ((Number) row[0]).longValue(),
-                    "orderNumber", row[1],
-                    "orderStatus", row[2],
-                    "paymentStatus", row[3],
-                    "grandTotal", row[4],
-                    "retailerName", row[6],
-                    "retailerMobile", row[7],
-                    "placedAt", toInstant(row[5])));
+            Map<String, Object> order = new LinkedHashMap<>();
+            order.put("id", ((Number) row[0]).longValue());
+            order.put("orderNumber", row[1]);
+            order.put("orderStatus", row[2]);
+            order.put("paymentStatus", row[3]);
+            order.put("grandTotal", row[4]);
+            order.put("retailerName", row[6]);
+            order.put("retailerMobile", row[7]);
+            order.put("placedAt", toInstant(row[5]));
+            order.put("city", row[8]);
+            orders.add(order);
         }
         return orders;
     }
