@@ -148,6 +148,9 @@ Create categories using `/api/v1/admin/categories`, then create products using `
 - Payment collections are append-only ledger entries; database triggers reject
   updates and deletes. The existing order-payment endpoint also records each
   collection in this ledger.
+- Payment history includes both `PURCHASED` entries derived from placed orders
+  and `PAID` entries from collected-payment transactions. Clients can display
+  or filter the unified history by `entryType`.
 - Retailer-level collections are allocated against oldest outstanding orders
   first, under row locks, and cannot exceed the retailer's current dues.
 - Admins can filter payment history by retailer and inclusive `from`/`to`

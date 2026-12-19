@@ -1,0 +1,224 @@
+PAYMENT API DOCUMENTATION
+========================
+
+Base path: /api/v1
+
+AUTHENTICATION
+--------------
+All payment endpoints require a valid JWT access token:
+
+Authorization: Bearer <ACCESS_TOKEN>
+
+Admin endpoints require the ADMIN role. Retailer endpoints require the RETAILER
+role. Retailer identity is taken from the JWT and cannot be supplied by the
+client.
+
+
+ADMIN ENDPOINTS
+---------------
+
+1. List payment history across retailers
+
+GET /api/v1/admin/payments
+
+Optional query parameters:
+  retailerId   Filter by retailer ID
+  from         Start payment date, inclusive, format YYYY-MM-DD
+  to           End payment date, inclusive, format YYYY-MM-DD
+  limit        Number of rows, default 100, valid range 1 to 500
+  offset       Number of rows to skip, default 0, must be non-negative
+
+Example:
+GET /api/v1/admin/payments?retailerId=42&from=2026-01-01&to=2026-01-31&limit=100&offset=0
+
+2. View dues for all retailers
+
+GET /api/v1/admin/payments/dues
+
+Example response:
+[
+  {
+    "retailerId": 42,
+    "retailerName": "Shree Hardware",
+    "totalBilled": 12000.00,
+    "totalPaid": 8500.00,
+    "outstandingDue": 3500.00
+  }
+]
+
+3. View a specific retailer's payment history
+
+GET /api/v1/admin/retailers/{retailerId}/payments
+
+Optional query parameters: from, to, limit, offset. They behave as described
+for GET /api/v1/admin/payments.
+
+4. View a specific retailer's dues
+
+GET /api/v1/admin/retailers/{retailerId}/payments/dues
+
+Example:
+GET /api/v1/admin/retailers/42/payments/dues
+
+5. Collect a payment for a retailer
+
+POST /api/v1/admin/retailers/{retailerId}/payments
+Content-Type: application/json
+
+Request body:
+{
+  "amount": 2500.00,
+  "paymentMethod": "UPI",
+  "paymentDate": "2026-01-15",
+  "referenceNumber": "UPI-12345",
+  "notes": "January collection"
+}
+
+Fields:
+  amount           Required; minimum 0.01; up to two decimal places
+  paymentMethod    Optional; CASH, UPI, BANK_TRANSFER, CHEQUE, or OTHER.
+                   Defaults to CASH.
+  paymentDate      Optional; YYYY-MM-DD; defaults to today's date in the
+                   business timezone; future dates are not accepted.
+  referenceNumber  Optional; maximum 120 characters
+  notes            Optional; maximum 500 characters
+
+Payments are applied to the retailer's oldest outstanding orders first. A
+payment cannot exceed the retailer's outstanding dues.
+
+Example response:
+{
+  "paymentId": 501,
+  "retailerId": 42,
+  "amount": 2500.00,
+  "paymentMethod": "UPI",
+  "paymentDate": "2026-01-15",
+  "allocations": [
+    {
+      "orderId": 101,
+      "orderNumber": "VS-AB123456",
+      "amount": 1500.00
+    },
+    {
+      "orderId": 102,
+      "orderNumber": "VS-CD789012",
+      "amount": 1000.00
+    }
+  ],
+  "remainingDue": 1000.00
+}
+
+
+RETAILER ENDPOINTS
+------------------
+
+1. View the signed-in retailer's payment history
+
+GET /api/v1/retailer/payments
+
+Optional query parameters:
+  from       Start payment date, inclusive, format YYYY-MM-DD
+  to         End payment date, inclusive, format YYYY-MM-DD
+  limit      Number of rows, default 100, valid range 1 to 500
+  offset     Number of rows to skip, default 0, must be non-negative
+
+Example:
+GET /api/v1/retailer/payments?from=2026-01-01&to=2026-01-31&limit=100&offset=0
+
+2. View the signed-in retailer's dues
+
+GET /api/v1/retailer/payments/dues
+
+Retailer endpoints use the retailer ID from the JWT. They do not accept a
+retailer ID query parameter.
+
+
+EXISTING ORDER-SPECIFIC PAYMENT ENDPOINT
+----------------------------------------
+
+The existing endpoint is still supported. It also records the payment in the
+payment history ledger.
+
+POST /api/v1/admin/orders/{orderId}/payments
+Content-Type: application/json
+
+Request body:
+{
+  "amount": 500.00,
+  "paymentMethod": "CASH",
+  "paymentDate": "2026-01-15",
+  "referenceNumber": "RCPT-2001",
+  "notes": "Part payment"
+}
+
+The response includes paidAmount, paymentStatus, and balance.
+
+
+PAYMENT HISTORY RESPONSE
+------------------------
+
+Payment history endpoints return one date-ordered JSON array containing both
+order purchases and collected payments. Use entryType to display/filter rows:
+  PURCHASED  The order's grand total when the order was placed
+  PAID       An amount collected by an admin
+
+Each entry contains:
+  entryType       PURCHASED or PAID
+  entryId         Stable display identifier, for example PURCHASED-101 or PAID-501
+  paymentId       Payment transaction ID; null for PURCHASED entries
+  orderId         Order ID for PURCHASED entries; null for PAID entries
+  retailerId
+  retailerName
+  amount
+  paymentMethod   Null for PURCHASED entries
+  paymentDate
+  referenceNumber
+  notes
+  collectedBy
+  collectedByName
+  createdAt
+  orderNumbers
+
+orderNumbers contains the purchased order number for PURCHASED entries, or a
+comma-separated list of orders receiving a PAID entry allocation. It may be
+empty for a payment without order allocations.
+
+Example entries:
+[
+  {
+    "entryType": "PURCHASED",
+    "entryId": "PURCHASED-101",
+    "paymentId": null,
+    "orderId": 101,
+    "retailerId": 42,
+    "retailerName": "Shree Hardware",
+    "amount": 2500.00,
+    "paymentMethod": null,
+    "paymentDate": "2026-01-15",
+    "referenceNumber": null,
+    "notes": "Order placed",
+    "collectedBy": null,
+    "collectedByName": null,
+    "createdAt": "2026-01-15T10:00:00Z",
+    "orderNumbers": "VS-AB123456"
+  },
+  {
+    "entryType": "PAID",
+    "entryId": "PAID-501",
+    "paymentId": 501,
+    "orderId": null,
+    "retailerId": 42,
+    "retailerName": "Shree Hardware",
+    "amount": 1000.00,
+    "paymentMethod": "UPI",
+    "paymentDate": "2026-01-16",
+    "referenceNumber": "UPI-12345",
+    "notes": "January collection",
+    "collectedBy": 1,
+    "collectedByName": "Admin",
+    "createdAt": "2026-01-16T10:30:00Z",
+    "orderNumbers": "VS-AB123456"
+  }
+]
+
+Payment history entries are append-only and cannot be edited or deleted.

@@ -4,11 +4,17 @@ import in.vyaparsetu.backend.persistence.JpaQueryExecutor;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.sql.Date;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PaymentHistoryServiceTest {
 
@@ -59,6 +65,38 @@ class PaymentHistoryServiceTest {
         assertEquals(0, database.allocationWrites);
     }
 
+    @Test
+    void historyIncludesPurchasedAndPaidEntriesForUiFiltering() {
+        HistoryDatabase database = new HistoryDatabase();
+        PaymentHistoryService service = new PaymentHistoryService(database);
+
+        List<Map<String, Object>> history = service.history(
+                7L,
+                LocalDate.of(2026, 12, 1),
+                LocalDate.of(2026, 12, 31),
+                100,
+                0);
+
+        assertEquals(2, history.size());
+        assertEquals("PURCHASED", history.get(0).get("entryType"));
+        assertEquals("PURCHASED-11", history.get(0).get("entryId"));
+        assertEquals(11L, history.get(0).get("orderId"));
+        assertNull(history.get(0).get("paymentId"));
+        assertEquals("PAID", history.get(1).get("entryType"));
+        assertEquals("PAID-101", history.get(1).get("entryId"));
+        assertEquals(101L, history.get(1).get("paymentId"));
+        assertTrue(database.lastSql.contains("UNION ALL"));
+        assertTrue(database.lastSql.contains("h.entry_type"));
+        assertTrue(database.lastSql.contains("h.entry_date >= ?"));
+        assertTrue(database.lastSql.contains("h.entry_date <= ?"));
+        assertEquals(List.of(
+                7L,
+                Date.valueOf(LocalDate.of(2026, 12, 1)),
+                Date.valueOf(LocalDate.of(2026, 12, 31)),
+                100,
+                0), database.lastParameters);
+    }
+
     private static final class RecordingDatabase extends JpaQueryExecutor {
         private int transactionInserts;
         private int allocationWrites;
@@ -91,6 +129,52 @@ class PaymentHistoryServiceTest {
                 orderUpdates++;
             }
             return 1;
+        }
+    }
+
+    private static final class HistoryDatabase extends JpaQueryExecutor {
+        private String lastSql;
+        private List<Object> lastParameters;
+
+        @Override
+        public List<Object[]> query(String sql, Object... parameters) {
+            lastSql = sql;
+            lastParameters = List.of(parameters);
+            return List.of(
+                    new Object[]{
+                            "PURCHASED",
+                            "PURCHASED-11",
+                            null,
+                            11L,
+                            7L,
+                            "Retailer",
+                            new BigDecimal("50.00"),
+                            null,
+                            Date.valueOf(LocalDate.of(2026, 12, 19)),
+                            null,
+                            "Order placed",
+                            null,
+                            null,
+                            Timestamp.from(Instant.parse("2026-12-19T10:00:00Z")),
+                            "ORDER-11"
+                    },
+                    new Object[]{
+                            "PAID",
+                            "PAID-101",
+                            101L,
+                            null,
+                            7L,
+                            "Retailer",
+                            new BigDecimal("20.00"),
+                            "CASH",
+                            Date.valueOf(LocalDate.of(2026, 12, 19)),
+                            null,
+                            null,
+                            3L,
+                            "Admin",
+                            Timestamp.from(Instant.parse("2026-12-19T11:00:00Z")),
+                            "ORDER-11"
+                    });
         }
     }
 }

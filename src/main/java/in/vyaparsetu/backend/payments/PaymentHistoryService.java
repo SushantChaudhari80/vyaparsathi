@@ -166,39 +166,80 @@ public class PaymentHistoryService {
             int offset) {
         StringBuilder sql = new StringBuilder(
                 """
-                        SELECT p.id, p.retailer_id, r.business_name, p.amount,
-                               p.payment_method, p.payment_date, p.reference_number, p.notes,
-                               p.collected_by, u.full_name, p.created_at,
-                               COALESCE(
-                                   string_agg(DISTINCT o.order_number, ', ' ORDER BY o.order_number),
-                                   ''
-                               )
-                        FROM payment_transactions p
-                        JOIN retailers r ON r.id = p.retailer_id
-                        LEFT JOIN users u ON u.id = p.collected_by
-                        LEFT JOIN payment_allocations a
-                            ON a.payment_transaction_id = p.id
-                        LEFT JOIN orders o ON o.id = a.order_id
+                        SELECT h.entry_type, h.entry_id, h.payment_id, h.order_id,
+                               h.retailer_id, h.retailer_name, h.amount,
+                               h.payment_method, h.entry_date, h.reference_number, h.notes,
+                               h.collected_by, h.collected_by_name, h.created_at,
+                               h.order_numbers
+                        FROM (
+                            SELECT 'PURCHASED' AS entry_type,
+                                   'PURCHASED-' || o.id::text AS entry_id,
+                                   NULL::bigint AS payment_id,
+                                   o.id AS order_id,
+                                   o.retailer_id,
+                                   r.business_name AS retailer_name,
+                                   o.grand_total AS amount,
+                                   NULL::varchar AS payment_method,
+                                   (o.placed_at AT TIME ZONE 'Asia/Kolkata')::date AS entry_date,
+                                   NULL::varchar AS reference_number,
+                                   'Order placed'::varchar AS notes,
+                                   NULL::bigint AS collected_by,
+                                   NULL::varchar AS collected_by_name,
+                                   o.placed_at AS created_at,
+                                   o.order_number AS order_numbers
+                            FROM orders o
+                            JOIN retailers r ON r.id = o.retailer_id
+                            WHERE o.grand_total > 0
+
+                            UNION ALL
+
+                            SELECT 'PAID' AS entry_type,
+                                   'PAID-' || p.id::text AS entry_id,
+                                   p.id AS payment_id,
+                                   NULL::bigint AS order_id,
+                                   p.retailer_id,
+                                   r.business_name AS retailer_name,
+                                   p.amount,
+                                   p.payment_method,
+                                   p.payment_date AS entry_date,
+                                   p.reference_number,
+                                   p.notes,
+                                   p.collected_by,
+                                   u.full_name AS collected_by_name,
+                                   p.created_at,
+                                   COALESCE(
+                                       string_agg(
+                                           DISTINCT o.order_number,
+                                           ', ' ORDER BY o.order_number),
+                                       ''
+                                   ) AS order_numbers
+                            FROM payment_transactions p
+                            JOIN retailers r ON r.id = p.retailer_id
+                            LEFT JOIN users u ON u.id = p.collected_by
+                            LEFT JOIN payment_allocations a
+                                ON a.payment_transaction_id = p.id
+                            LEFT JOIN orders o ON o.id = a.order_id
+                            GROUP BY p.id, p.retailer_id, r.business_name, p.amount,
+                                     p.payment_method, p.payment_date, p.reference_number,
+                                     p.notes, p.collected_by, u.full_name, p.created_at
+                        ) h
                         WHERE 1 = 1
                         """);
         List<Object> parameters = new ArrayList<>();
         if (retailerId != null) {
-            sql.append(" AND p.retailer_id = ?");
+            sql.append(" AND h.retailer_id = ?");
             parameters.add(retailerId);
         }
         if (from != null) {
-            sql.append(" AND p.payment_date >= ?");
+            sql.append(" AND h.entry_date >= ?");
             parameters.add(Date.valueOf(from));
         }
         if (to != null) {
-            sql.append(" AND p.payment_date <= ?");
+            sql.append(" AND h.entry_date <= ?");
             parameters.add(Date.valueOf(to));
         }
         sql.append("""
-                 GROUP BY p.id, p.retailer_id, r.business_name, p.amount,
-                          p.payment_method, p.payment_date, p.reference_number, p.notes,
-                          p.collected_by, u.full_name, p.created_at
-                 ORDER BY p.payment_date DESC, p.id DESC
+                 ORDER BY h.entry_date DESC, h.created_at DESC, h.entry_id DESC
                  LIMIT ? OFFSET ?
                 """);
         parameters.add(limit);
@@ -208,18 +249,21 @@ public class PaymentHistoryService {
         List<Map<String, Object>> history = new ArrayList<>(rows.size());
         for (Object[] row : rows) {
             Map<String, Object> entry = new LinkedHashMap<>();
-            entry.put("paymentId", ((Number) row[0]).longValue());
-            entry.put("retailerId", ((Number) row[1]).longValue());
-            entry.put("retailerName", row[2]);
-            entry.put("amount", row[3]);
-            entry.put("paymentMethod", row[4]);
-            entry.put("paymentDate", toLocalDate(row[5]));
-            entry.put("referenceNumber", row[6]);
-            entry.put("notes", row[7]);
-            entry.put("collectedBy", row[8]);
-            entry.put("collectedByName", row[9]);
-            entry.put("createdAt", toInstant(row[10]));
-            entry.put("orderNumbers", row[11]);
+            entry.put("entryType", row[0]);
+            entry.put("entryId", row[1]);
+            entry.put("paymentId", row[2]);
+            entry.put("orderId", row[3]);
+            entry.put("retailerId", ((Number) row[4]).longValue());
+            entry.put("retailerName", row[5]);
+            entry.put("amount", row[6]);
+            entry.put("paymentMethod", row[7]);
+            entry.put("paymentDate", toLocalDate(row[8]));
+            entry.put("referenceNumber", row[9]);
+            entry.put("notes", row[10]);
+            entry.put("collectedBy", row[11]);
+            entry.put("collectedByName", row[12]);
+            entry.put("createdAt", toInstant(row[13]));
+            entry.put("orderNumbers", row[14]);
             history.add(entry);
         }
         return history;
