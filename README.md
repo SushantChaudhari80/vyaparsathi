@@ -34,6 +34,13 @@ Spring Boot REST backend for the single-distributor / multiple-retailer applicat
 | GET | `/api/v1/admin/orders` | ADMIN |
 | PATCH | `/api/v1/admin/orders/{id}/status` | ADMIN |
 | POST | `/api/v1/admin/orders/{id}/payments` | ADMIN |
+| GET | `/api/v1/admin/payments?retailerId=&from=&to=` | ADMIN |
+| GET | `/api/v1/admin/payments/dues` | ADMIN |
+| GET | `/api/v1/admin/retailers/{retailerId}/payments` | ADMIN |
+| GET | `/api/v1/admin/retailers/{retailerId}/payments/dues` | ADMIN |
+| POST | `/api/v1/admin/retailers/{retailerId}/payments` | ADMIN |
+| GET | `/api/v1/retailer/payments?from=&to=` | RETAILER |
+| GET | `/api/v1/retailer/payments/dues` | RETAILER |
 
 ## Run locally
 1. Install JDK 21, Maven 3.9+ and PostgreSQL 14+.
@@ -138,8 +145,21 @@ Create categories using `/api/v1/admin/categories`, then create products using `
 - Retailer identity is taken from JWT, not a client-supplied retailer ID.
 - Product prices and taxes are recalculated on the server at order placement.
 - Order state changes are validated in the service layer.
-- Order placement, status changes, and payments write notification events to
-  `notification_outbox` in the same transaction.
+- Payment collections are append-only ledger entries; database triggers reject
+  updates and deletes. The existing order-payment endpoint also records each
+  collection in this ledger.
+- Retailer-level collections are allocated against oldest outstanding orders
+  first, under row locks, and cannot exceed the retailer's current dues.
+- Admins can filter payment history by retailer and inclusive `from`/`to`
+  payment dates. History endpoints support `limit` (default 100, max 500) and
+  `offset`. Retailers can only query history and dues for their JWT-linked
+  account.
+- Order placement, status changes, and per-order payment updates write
+  notification events to `notification_outbox` in the same transaction.
+
+Existing order balances are migrated into the payment ledger as one
+`OTHER`-method opening entry per order with a non-zero paid amount. The original
+individual payment dates and methods are not available in the old schema.
 
 ## Production readiness checklist
 This is a working starter backend, not a fully audited production deployment. Before public launch:

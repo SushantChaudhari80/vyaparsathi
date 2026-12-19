@@ -1,13 +1,18 @@
 package in.vyaparsetu.backend.orders;
 
 import in.vyaparsetu.backend.persistence.JpaQueryExecutor;
+import in.vyaparsetu.backend.payments.PaymentHistoryService;
 import in.vyaparsetu.backend.security.AuthPrincipal;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PastOrPresent;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -25,6 +30,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -48,9 +54,11 @@ public class OrderController {
             "REJECTED", List.of());
 
     private final JpaQueryExecutor database;
+    private final PaymentHistoryService paymentHistory;
 
-    public OrderController(JpaQueryExecutor database) {
+    public OrderController(JpaQueryExecutor database, PaymentHistoryService paymentHistory) {
         this.database = database;
+        this.paymentHistory = paymentHistory;
     }
 
     public record Item(
@@ -67,7 +75,12 @@ public class OrderController {
     public record Status(@NotBlank String status, String remarks) {
     }
 
-    public record Payment(@NotNull @DecimalMin("0.01") BigDecimal amount) {
+    public record Payment(
+            @NotNull @DecimalMin("0.01") @Digits(integer = 12, fraction = 2) BigDecimal amount,
+            @Pattern(regexp = "(?i)CASH|UPI|BANK_TRANSFER|CHEQUE|OTHER") String paymentMethod,
+            @PastOrPresent LocalDate paymentDate,
+            @Size(max = 120) String referenceNumber,
+            @Size(max = 500) String notes) {
     }
 
     @PostMapping("/retailer/orders")
@@ -556,7 +569,8 @@ public class OrderController {
                                        ORDER BY u.id
                                        LIMIT 1
                                    )
-                               )
+                               ),
+                               o.retailer_id
                         FROM orders o
                         WHERE o.id = ?
                         FOR UPDATE
@@ -572,6 +586,7 @@ public class OrderController {
         Long retailerUserId = rows.get(0)[3] == null
                 ? null
                 : ((Number) rows.get(0)[3]).longValue();
+        long retailerId = ((Number) rows.get(0)[4]).longValue();
         if (paidAmount.compareTo(grandTotal) > 0) {
             throw new IllegalArgumentException("Payment exceeds balance");
         }
@@ -590,6 +605,15 @@ public class OrderController {
                 paymentStatus,
                 user.userId(),
                 id);
+        paymentHistory.recordOrderPayment(
+                retailerId,
+                id,
+                user.userId(),
+                payment.amount(),
+                payment.paymentMethod(),
+                payment.paymentDate(),
+                payment.referenceNumber(),
+                payment.notes());
         database.execute(
                 """
                         INSERT INTO notification_outbox(
