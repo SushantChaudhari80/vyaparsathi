@@ -29,6 +29,8 @@ Spring Boot REST backend for the single-distributor / multiple-retailer applicat
 | DELETE | `/api/v1/admin/products/{id}` | ADMIN |
 | POST | `/api/v1/admin/retailers` | ADMIN |
 | GET | `/api/v1/admin/retailers` | ADMIN |
+| PUT | `/api/v1/admin/retailers/{retailerId}` | ADMIN |
+| DELETE | `/api/v1/admin/retailers/{retailerId}` | ADMIN |
 | POST | `/api/v1/retailer/orders` | RETAILER |
 | GET | `/api/v1/retailer/orders` | RETAILER |
 | GET | `/api/v1/admin/orders` | ADMIN |
@@ -134,6 +136,13 @@ curl -X POST http://localhost:8080/api/v1/admin/retailers \
  -H 'Authorization: Bearer ADMIN_ACCESS_TOKEN' -H 'Content-Type: application/json' \
  -d '{"businessName":"Shree Hardware & Cattle Feed","mobileNumber":"9888888888","contactName":"Retailer Name","villageCity":"Ahmednagar","district":"Ahilyanagar","addressLine1":"Main Road","password":"RetailerPass123!"}'
 ```
+
+Update retailer details with `PUT /api/v1/admin/retailers/{retailerId}` and the
+same profile fields used during creation, excluding the password. Deactivate a
+retailer with `DELETE /api/v1/admin/retailers/{retailerId}`. This is a
+soft-delete: the retailer is marked inactive and hidden from the retailer list,
+its linked accounts and addresses are deactivated, and refresh tokens are
+revoked. Historical orders remain intact.
 
 Create categories using `/api/v1/admin/categories`, then create products using `/api/v1/admin/products`. Unit IDs are seeded by migration: 1 kg, 2 bag, 3 piece, 4 packet, 5 litre, 6 metric tonne. Suggested categories include Hardware, Cattle Feed, Shengdana Pend, Goli Pend and Sarki.
 

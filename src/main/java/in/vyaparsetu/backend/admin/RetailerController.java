@@ -5,14 +5,19 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -44,6 +49,15 @@ public class RetailerController {
             @NotBlank @Size(min = 8) String password) {
     }
 
+    public record Update(
+            @NotBlank @Size(max = 180) String businessName,
+            @NotBlank @Size(min = 8, max = 20) String mobileNumber,
+            @Size(max = 150) String contactName,
+            @Size(max = 120) String villageCity,
+            @Size(max = 120) String district,
+            @Size(max = 200) String addressLine1) {
+    }
+
     @PostMapping
     @Transactional
     public Map<String, Object> create(@Valid @RequestBody Create request) {
@@ -63,7 +77,7 @@ public class RetailerController {
                 request.addressLine1());
 
         Number roleId = (Number) database.value("SELECT id FROM roles WHERE code = 'RETAILER'");
-        String fullName = request.contactName() == null
+        String fullName = request.contactName() == null || request.contactName().isBlank()
                 ? request.businessName()
                 : request.contactName();
         database.execute(
@@ -80,6 +94,87 @@ public class RetailerController {
                 passwordEncoder.encode(request.password()));
 
         return Map.of("retailerId", retailerId, "message", "Retailer created");
+    }
+
+    @PutMapping("/{retailerId}")
+    @Transactional
+    public Map<String, Object> update(
+            @PathVariable long retailerId,
+            @Valid @RequestBody Update request) {
+        int updated = database.execute(
+                """
+                        UPDATE retailers
+                        SET business_name = ?, contact_name = ?, mobile_number = ?,
+                            village_city = ?, district = ?, address_line1 = ?,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE id = ? AND deleted_at IS NULL
+                        """,
+                request.businessName(),
+                request.contactName(),
+                request.mobileNumber(),
+                request.villageCity(),
+                request.district(),
+                request.addressLine1(),
+                retailerId);
+        if (updated == 0) {
+            throw retailerNotFound();
+        }
+
+        String fullName = request.contactName() == null
+                ? request.businessName()
+                : request.contactName();
+        database.execute(
+                """
+                        UPDATE users
+                        SET mobile_number = ?, full_name = ?, updated_at = CURRENT_TIMESTAMP
+                        WHERE retailer_id = ?
+                        """,
+                request.mobileNumber(),
+                fullName,
+                retailerId);
+
+        return Map.of("retailerId", retailerId, "message", "Retailer updated");
+    }
+
+    @DeleteMapping("/{retailerId}")
+    @Transactional
+    public Map<String, Object> delete(@PathVariable long retailerId) {
+        int updated = database.execute(
+                """
+                        UPDATE retailers
+                        SET is_active = FALSE, deleted_at = CURRENT_TIMESTAMP,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE id = ? AND deleted_at IS NULL
+                        """,
+                retailerId);
+        if (updated == 0) {
+            throw retailerNotFound();
+        }
+
+        database.execute(
+                """
+                        UPDATE users
+                        SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP
+                        WHERE retailer_id = ?
+                        """,
+                retailerId);
+        database.execute(
+                """
+                        UPDATE retailer_addresses
+                        SET is_active = FALSE, is_default = FALSE
+                        WHERE retailer_id = ? AND is_active = TRUE
+                        """,
+                retailerId);
+        database.execute(
+                """
+                        UPDATE refresh_tokens
+                        SET revoked_at = CURRENT_TIMESTAMP
+                        WHERE revoked_at IS NULL
+                          AND user_id IN (SELECT id FROM users WHERE retailer_id = ?)
+                        """,
+                retailerId);
+
+        return Map.of("retailerId", retailerId, "message", "Retailer deactivated");
     }
 
     @GetMapping
@@ -105,5 +200,9 @@ public class RetailerController {
             retailers.add(retailer);
         }
         return retailers;
+    }
+
+    private static ResponseStatusException retailerNotFound() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Retailer not found");
     }
 }
