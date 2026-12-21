@@ -1,6 +1,7 @@
 package in.vyaparsetu.backend.orders;
 
 import in.vyaparsetu.backend.notifications.NotificationInboxStore;
+import in.vyaparsetu.backend.notifications.NotificationOutboxCreatedEvent;
 import in.vyaparsetu.backend.persistence.JpaQueryExecutor;
 import in.vyaparsetu.backend.payments.PaymentHistoryService;
 import in.vyaparsetu.backend.security.AuthPrincipal;
@@ -14,6 +15,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PastOrPresent;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -57,14 +59,17 @@ public class OrderController {
     private final JpaQueryExecutor database;
     private final PaymentHistoryService paymentHistory;
     private final NotificationInboxStore notificationInbox;
+    private final ApplicationEventPublisher eventPublisher;
 
     public OrderController(
             JpaQueryExecutor database,
             PaymentHistoryService paymentHistory,
-            NotificationInboxStore notificationInbox) {
+            NotificationInboxStore notificationInbox,
+            ApplicationEventPublisher eventPublisher) {
         this.database = database;
         this.paymentHistory = paymentHistory;
         this.notificationInbox = notificationInbox;
+        this.eventPublisher = eventPublisher;
     }
 
     public record Item(
@@ -220,6 +225,7 @@ public class OrderController {
                 orderId,
                 orderNumber,
                 user.retailerId());
+        eventPublisher.publishEvent(new NotificationOutboxCreatedEvent(outboxId));
 
         return Map.of(
                 "orderId", orderId,
@@ -573,6 +579,7 @@ public class OrderController {
                 id,
                 orderNumber,
                 request.status());
+        eventPublisher.publishEvent(new NotificationOutboxCreatedEvent(outboxId));
 
         return Map.of("oldStatus", oldStatus, "newStatus", request.status());
     }

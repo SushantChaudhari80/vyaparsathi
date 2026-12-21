@@ -129,10 +129,11 @@ The backend sends an Android push to active admin devices when a retailer places
 an order, and sends pushes to the specific retailer account that placed the
 order when an admin changes its status or adds a payment. Devices must register
 their FCM token through the endpoint above. These events are written to the
-notification outbox as part of the order transaction; the worker sends them
-after commit and retries failed sends up to five times. Delivery outcomes,
-including missing device tokens, are logged in the backend console without
-printing FCM tokens or credential contents.
+notification outbox as part of the order transaction. Order placement and
+status-change pushes are dispatched asynchronously immediately after commit;
+the scheduled outbox worker remains as a recovery path. Failed sends are retried
+up to five times. Delivery outcomes, including missing device tokens, are logged
+in the backend console without printing FCM tokens or credential contents.
 
 ## Notification inbox and announcements
 

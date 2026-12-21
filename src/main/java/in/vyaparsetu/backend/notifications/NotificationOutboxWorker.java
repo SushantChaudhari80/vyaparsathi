@@ -32,6 +32,13 @@ public class NotificationOutboxWorker {
         }
     }
 
+    public void dispatchImmediately(long outboxId) {
+        NotificationOutboxMessage event = store.claimPending(outboxId);
+        if (event != null) {
+            dispatch(event);
+        }
+    }
+
     private void dispatch(NotificationOutboxMessage event) {
         try {
             List<String> tokens = store.findRecipientTokens(event);

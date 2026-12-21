@@ -42,6 +42,36 @@ public class NotificationOutboxStore {
                         """,
                 BATCH_SIZE);
 
+        return markProcessing(rows);
+    }
+
+    @Transactional
+    public NotificationOutboxMessage claimPending(long id) {
+        List<Object[]> rows = database.query(
+                """
+                        SELECT id, event_type, aggregate_id, recipient_user_id,
+                               payload::text, attempt_count
+                        FROM notification_outbox
+                        WHERE id = ?
+                          AND attempt_count < 5
+                          AND (
+                              (
+                                  status IN ('PENDING', 'FAILED')
+                                  AND next_attempt_at <= CURRENT_TIMESTAMP
+                              )
+                              OR (
+                                  status = 'PROCESSING'
+                                  AND updated_at < CURRENT_TIMESTAMP - INTERVAL '10 minutes'
+                              )
+                          )
+                        FOR UPDATE SKIP LOCKED
+                        """,
+                id);
+        List<NotificationOutboxMessage> messages = markProcessing(rows);
+        return messages.isEmpty() ? null : messages.get(0);
+    }
+
+    private List<NotificationOutboxMessage> markProcessing(List<Object[]> rows) {
         List<NotificationOutboxMessage> messages = new ArrayList<>(rows.size());
         for (Object[] row : rows) {
             long id = ((Number) row[0]).longValue();
