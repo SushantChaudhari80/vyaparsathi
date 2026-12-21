@@ -122,6 +122,40 @@ public class NotificationInboxStore {
     }
 
     @Transactional
+    public int addRetailerPaymentCollected(
+            long outboxId,
+            long recipientUserId,
+            long paymentId,
+            long retailerId,
+            String amount) {
+        return database.execute(
+                """
+                        INSERT INTO notifications(
+                            source_outbox_id, recipient_user_id, event_type, title, body, data
+                        )
+                        SELECT ?, recipient.id, 'RETAILER_PAYMENT_COLLECTED',
+                               'Payment collected',
+                               'A payment of ' || ? || ' was collected for your account.',
+                               jsonb_build_object(
+                                   'paymentId', ?, 'retailerId', ?, 'amount', ?
+                               )
+                        FROM users recipient
+                        JOIN roles r ON r.id = recipient.role_id AND r.code = 'RETAILER'
+                        JOIN retailers retailer ON retailer.id = recipient.retailer_id
+                        WHERE recipient.id = ? AND recipient.is_active
+                          AND retailer.id = ? AND retailer.is_active
+                          AND retailer.deleted_at IS NULL
+                        """,
+                outboxId,
+                amount,
+                paymentId,
+                retailerId,
+                amount,
+                recipientUserId,
+                retailerId);
+    }
+
+    @Transactional
     public int addProductPriceUpdate(
             long outboxId,
             long productId,

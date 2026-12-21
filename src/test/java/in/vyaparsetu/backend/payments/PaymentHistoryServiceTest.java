@@ -1,6 +1,9 @@
 package in.vyaparsetu.backend.payments;
 
+import in.vyaparsetu.backend.notifications.NotificationInboxStore;
+import in.vyaparsetu.backend.notifications.NotificationOutboxCreatedEvent;
 import in.vyaparsetu.backend.persistence.JpaQueryExecutor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -15,13 +18,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 class PaymentHistoryServiceTest {
 
     @Test
     void retailerCollectionAllocatesOldestOrderBalancesFirst() {
         RecordingDatabase database = new RecordingDatabase();
-        PaymentHistoryService service = new PaymentHistoryService(database);
+        NotificationInboxStore notificationInbox = mock(NotificationInboxStore.class);
+        ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+        PaymentHistoryService service = new PaymentHistoryService(
+                database, notificationInbox, eventPublisher);
 
         var result = service.collectForRetailer(
                 7L,
@@ -43,12 +51,18 @@ class PaymentHistoryServiceTest {
         assertEquals(new BigDecimal("20.00"), result.get("remainingDue"));
         assertEquals(2, database.allocationWrites);
         assertEquals(2, database.orderUpdates);
+        verify(notificationInbox).addRetailerPaymentCollected(
+                201L, 4L, 101L, 7L, "40.00");
+        verify(eventPublisher).publishEvent(new NotificationOutboxCreatedEvent(201L));
     }
 
     @Test
     void retailerCollectionRejectsAmountsAboveOutstandingDues() {
         RecordingDatabase database = new RecordingDatabase();
-        PaymentHistoryService service = new PaymentHistoryService(database);
+        PaymentHistoryService service = new PaymentHistoryService(
+                database,
+                mock(NotificationInboxStore.class),
+                mock(ApplicationEventPublisher.class));
 
         assertThrows(
                 IllegalArgumentException.class,
@@ -68,7 +82,10 @@ class PaymentHistoryServiceTest {
     @Test
     void historyIncludesPurchasedAndPaidEntriesForUiFiltering() {
         HistoryDatabase database = new HistoryDatabase();
-        PaymentHistoryService service = new PaymentHistoryService(database);
+        PaymentHistoryService service = new PaymentHistoryService(
+                database,
+                mock(NotificationInboxStore.class),
+                mock(ApplicationEventPublisher.class));
 
         List<Map<String, Object>> history = service.history(
                 7L,
@@ -105,7 +122,7 @@ class PaymentHistoryServiceTest {
         @Override
         public List<Object[]> query(String sql, Object... parameters) {
             if (sql.contains("FROM retailers")) {
-                return List.<Object[]>of(new Object[]{7L});
+                return List.<Object[]>of(new Object[]{7L, 4L});
             }
             if (sql.contains("FROM orders")) {
                 return List.of(
@@ -117,8 +134,14 @@ class PaymentHistoryServiceTest {
 
         @Override
         public long insertAndGetId(String sql, Object... parameters) {
-            transactionInserts++;
-            return 101L;
+            if (sql.contains("INSERT INTO payment_transactions")) {
+                transactionInserts++;
+                return 101L;
+            }
+            if (sql.contains("INSERT INTO notification_outbox")) {
+                return 201L;
+            }
+            throw new AssertionError("Unexpected insert: " + sql);
         }
 
         @Override

@@ -204,7 +204,6 @@ public class RetailerController {
                         SELECT id, business_name, contact_name, mobile_number,
                                village_city, district, is_active
                         FROM retailers
-                        WHERE deleted_at IS NULL
                         ORDER BY business_name
                         """);
         List<Map<String, Object>> retailers = new ArrayList<>(rows.size());

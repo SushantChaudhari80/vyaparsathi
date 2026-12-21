@@ -1,6 +1,9 @@
 package in.vyaparsetu.backend.payments;
 
+import in.vyaparsetu.backend.notifications.NotificationInboxStore;
+import in.vyaparsetu.backend.notifications.NotificationOutboxCreatedEvent;
 import in.vyaparsetu.backend.persistence.JpaQueryExecutor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,9 +28,16 @@ public class PaymentHistoryService {
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Kolkata");
 
     private final JpaQueryExecutor database;
+    private final NotificationInboxStore notificationInbox;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public PaymentHistoryService(JpaQueryExecutor database) {
+    public PaymentHistoryService(
+            JpaQueryExecutor database,
+            NotificationInboxStore notificationInbox,
+            ApplicationEventPublisher eventPublisher) {
         this.database = database;
+        this.notificationInbox = notificationInbox;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -41,15 +51,29 @@ public class PaymentHistoryService {
             String notes) {
         List<Object[]> retailerRows = database.query(
                 """
-                        SELECT id
-                        FROM retailers
-                        WHERE id = ? AND deleted_at IS NULL
+                        SELECT retailer.id,
+                               (
+                                   SELECT retailer_user.id
+                                   FROM users retailer_user
+                                   JOIN roles retailer_role
+                                     ON retailer_role.id = retailer_user.role_id
+                                    AND retailer_role.code = 'RETAILER'
+                                   WHERE retailer_user.retailer_id = retailer.id
+                                     AND retailer_user.is_active
+                                   ORDER BY retailer_user.id
+                                   LIMIT 1
+                               )
+                        FROM retailers retailer
+                        WHERE retailer.id = ? AND retailer.deleted_at IS NULL
                         FOR UPDATE
                         """,
                 retailerId);
         if (retailerRows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Retailer not found");
         }
+        Long retailerUserId = retailerRows.get(0)[1] == null
+                ? null
+                : ((Number) retailerRows.get(0)[1]).longValue();
 
         List<Object[]> orders = database.query(
                 """
@@ -82,6 +106,34 @@ public class PaymentHistoryService {
                 referenceNumber,
                 notes,
                 adminUserId);
+
+        if (retailerUserId != null) {
+            long outboxId = database.insertAndGetId(
+                    """
+                            INSERT INTO notification_outbox(
+                                event_type, aggregate_type, aggregate_id,
+                                recipient_user_id, payload
+                            )
+                            VALUES (
+                                'RETAILER_PAYMENT_COLLECTED', 'PAYMENT', ?, ?,
+                                jsonb_build_object(
+                                    'paymentId', ?, 'retailerId', ?, 'amount', ?
+                                )
+                            )
+                            """,
+                    transactionId,
+                    retailerUserId,
+                    transactionId,
+                    retailerId,
+                    amount.toPlainString());
+            notificationInbox.addRetailerPaymentCollected(
+                    outboxId,
+                    retailerUserId,
+                    transactionId,
+                    retailerId,
+                    amount.toPlainString());
+            eventPublisher.publishEvent(new NotificationOutboxCreatedEvent(outboxId));
+        }
 
         BigDecimal remaining = amount;
         List<Map<String, Object>> allocations = new ArrayList<>();

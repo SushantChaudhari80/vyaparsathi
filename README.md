@@ -170,9 +170,10 @@ curl -X POST http://localhost:8080/api/v1/admin/retailers \
 Update retailer details with `PUT /api/v1/admin/retailers/{retailerId}` and the
 same profile fields used during creation, excluding the password. Deactivate a
 retailer with `DELETE /api/v1/admin/retailers/{retailerId}`. This is a
-soft-delete: the retailer is marked inactive and hidden from the retailer list,
-its linked accounts are deactivated, and refresh tokens are revoked. Historical
-orders and address activation states remain intact. Reactivate it with
+soft-delete: the retailer remains in the database and appears in the retailer
+list with `active: false`; its linked accounts are deactivated and refresh
+tokens are revoked. Historical orders and address activation states remain
+intact. Reactivate it with
 `PATCH /api/v1/admin/retailers/{retailerId}/reactivate`; this restores the
 retailer and linked accounts. The retailer can log in again and obtain new
 tokens.

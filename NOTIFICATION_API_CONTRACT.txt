@@ -152,6 +152,10 @@ ORDER_PAYMENT_ADDED
   Retailer inbox for the account associated with the order.
   Includes orderId, orderNumber, amount.
 
+RETAILER_PAYMENT_COLLECTED
+  Retailer inbox when an admin collects a payment for the retailer.
+  Includes paymentId, retailerId, amount.
+
 PRODUCT_PRICE_UPDATED
   Retailer inbox. Includes productId, productName, newPrice.
 

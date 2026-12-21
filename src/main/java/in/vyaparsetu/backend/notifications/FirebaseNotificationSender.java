@@ -65,6 +65,14 @@ public class FirebaseNotificationSender {
                 data.put("orderNumber", orderNumber);
                 data.put("amount", amount);
             }
+            case "RETAILER_PAYMENT_COLLECTED" -> {
+                String amount = payload.path("amount").asText();
+                title = "Payment collected";
+                body = "A payment of " + amount + " was collected for your account.";
+                data.put("paymentId", Long.toString(event.aggregateId()));
+                data.put("retailerId", payload.path("retailerId").asText());
+                data.put("amount", amount);
+            }
             case "PRODUCT_PRICE_UPDATED" -> {
                 String productName = payload.path("productName").asText();
                 String newPrice = payload.path("newPrice").asText();
