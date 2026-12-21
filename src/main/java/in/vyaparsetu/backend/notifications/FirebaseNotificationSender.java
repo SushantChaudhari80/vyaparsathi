@@ -38,10 +38,12 @@ public class FirebaseNotificationSender {
             case "NEW_ORDER" -> {
                 String orderNumber = payload.path("orderNumber")
                         .asText("Order " + event.aggregateId());
+                String retailerName = payload.path("retailerName").asText("a retailer");
                 title = "New order received";
-                body = orderNumber + " was placed.";
+                body = orderNumber + " was placed by " + retailerName + ".";
                 data.put("orderId", Long.toString(event.aggregateId()));
                 data.put("orderNumber", orderNumber);
+                data.put("retailerName", retailerName);
             }
             case "ORDER_STATUS_UPDATED" -> {
                 String orderNumber = payload.path("orderNumber")
@@ -76,6 +78,13 @@ public class FirebaseNotificationSender {
                 data.put("productId", Long.toString(event.aggregateId()));
                 data.put("productName", productName);
                 data.put("newPrice", newPrice);
+            }
+            case "ANNOUNCEMENT" -> {
+                title = payload.path("title").asText();
+                body = payload.path("body").asText();
+                data.put(
+                        "announcementId",
+                        payload.path("announcementId").asText(Long.toString(event.aggregateId())));
             }
             default -> throw new IllegalArgumentException(
                     "Unsupported notification event: " + event.eventType());

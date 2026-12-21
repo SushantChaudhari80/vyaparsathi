@@ -1,0 +1,197 @@
+VYAPARSETU NOTIFICATION API CONTRACT
+For Angular / Flutter UI integration
+
+Base URL
+--------
+Use the configured backend host followed by /api/v1.
+
+Authentication
+--------------
+Send a valid JWT with every endpoint:
+
+Authorization: Bearer <ACCESS_TOKEN>
+
+The notification inbox is scoped to the authenticated user. Do not send a
+recipient user ID or retailer ID to select whose notifications to retrieve.
+
+
+1. LIST NOTIFICATIONS
+---------------------
+GET /api/v1/notifications
+
+Query parameters:
+  limit       Optional integer; default 20; allowed range 1-100.
+  offset      Optional integer; default 0; must be non-negative.
+  unreadOnly  Optional boolean; default false.
+
+Access:
+  ADMIN or RETAILER
+
+Example:
+  GET /api/v1/notifications?limit=20&offset=0&unreadOnly=false
+
+Success: 200 OK
+
+{
+  "items": [
+    {
+      "id": 581,
+      "eventType": "NEW_ORDER",
+      "title": "New order received",
+      "body": "Order VS-18A2B33C was placed by Shree Hardware.",
+      "data": {
+        "orderId": 73,
+        "orderNumber": "VS-18A2B33C",
+        "retailerId": 23,
+        "retailerName": "Shree Hardware"
+      },
+      "createdAt": "2026-12-21T06:42:00Z",
+      "readAt": null,
+      "read": false
+    }
+  ],
+  "total": 12,
+  "unreadCount": 4,
+  "limit": 20,
+  "offset": 0
+}
+
+When unreadOnly=true, items and total include unread notifications only.
+unreadCount always reports all unread notifications for the signed-in user.
+An empty inbox returns an empty items array.
+
+
+2. MARK ONE NOTIFICATION AS READ
+--------------------------------
+PATCH /api/v1/notifications/{notificationId}/read
+
+Access:
+  ADMIN or RETAILER
+
+No request body.
+
+Success: 200 OK
+
+{
+  "notificationId": 581,
+  "read": true
+}
+
+The ID must belong to the authenticated user. An unknown ID or an ID belonging
+to another user returns 404 Not Found.
+
+
+3. MARK ALL NOTIFICATIONS AS READ
+---------------------------------
+PATCH /api/v1/notifications/read-all
+
+Access:
+  ADMIN or RETAILER
+
+No request body.
+
+Success: 200 OK
+
+{
+  "updatedCount": 4
+}
+
+
+4. PUBLISH AN ANNOUNCEMENT OR OFFER
+-----------------------------------
+POST /api/v1/admin/announcements
+
+Access:
+  ADMIN only
+
+Request Content-Type:
+  application/json
+
+Request body:
+
+{
+  "title": "Weekly offer",
+  "body": "Special pricing on selected products this week."
+}
+
+Validation:
+  title  Required, non-blank, maximum 120 characters.
+  body   Required, non-blank, maximum 2000 characters.
+
+Success: 201 Created
+
+{
+  "announcementId": 91,
+  "title": "Weekly offer",
+  "body": "Special pricing on selected products this week.",
+  "recipientCount": 26,
+  "message": "Announcement published"
+}
+
+recipientCount is the number of active retailer accounts receiving an inbox
+entry; it is not the number of devices. The announcement and retailer inbox
+entries are stored in the database. Firebase delivery is queued and processed
+asynchronously by the existing notification worker.
+
+Announcements appear in the retailer's normal notification list with
+eventType ANNOUNCEMENT and data containing announcementId. There is no separate
+announcement-list endpoint.
+
+
+NOTIFICATION EVENT TYPES
+------------------------
+NEW_ORDER
+  Admin inbox. Includes orderId, orderNumber, retailerId, retailerName.
+  Example body: "Order VS-18A2B33C was placed by Shree Hardware."
+
+ORDER_STATUS_UPDATED
+  Retailer inbox for the account associated with the order.
+  Includes orderId, orderNumber, status.
+
+ORDER_PAYMENT_ADDED
+  Retailer inbox for the account associated with the order.
+  Includes orderId, orderNumber, amount.
+
+PRODUCT_PRICE_UPDATED
+  Retailer inbox. Includes productId, productName, newPrice.
+
+ANNOUNCEMENT
+  Retailer inbox. Includes announcementId; title and body are the published
+  announcement content.
+
+Admin order notifications are created for active Admin accounts. Retailer
+notifications are scoped to the relevant retailer account. Announcement and
+product-price notifications are created for active retailer accounts.
+
+
+ERROR RESPONSES
+---------------
+400 Bad Request
+  Invalid query parameters or announcement body. The API returns a JSON object
+  with timestamp and message fields.
+
+401 Unauthorized
+  Missing, expired, or invalid JWT.
+
+403 Forbidden
+  Authenticated user does not have the required role.
+
+404 Not Found
+  Notification ID does not exist in the authenticated user's inbox.
+
+
+UI INTEGRATION NOTES
+--------------------
+1. Register/login and send the returned JWT in the Authorization header.
+2. Poll or refresh GET /api/v1/notifications when opening the inbox or after
+   receiving an FCM push. FCM is a delivery alert; the API inbox is the
+   persistent source of truth.
+3. Use unreadCount for the notification badge.
+4. Use data.orderId to navigate to order details for order events.
+5. After opening a notification, call the mark-read endpoint. Use read-all for
+   a "Mark all as read" action.
+6. Only Admins can publish announcements. Retailers receive announcement
+   entries in their normal inbox and Firebase push notifications when active
+   devices are registered.
+7. Existing outbox-backed notifications are backfilled to the inbox when the
+   V5 notification migration is applied.

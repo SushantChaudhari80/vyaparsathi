@@ -1,6 +1,7 @@
 package in.vyaparsetu.backend.catalog;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import in.vyaparsetu.backend.notifications.NotificationInboxStore;
 import in.vyaparsetu.backend.persistence.JpaQueryExecutor;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -11,6 +12,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.never;
@@ -23,13 +25,19 @@ class CatalogControllerTest {
     private static final long PRODUCT_ID = 17L;
 
     private JpaQueryExecutor database;
+    private NotificationInboxStore notificationInbox;
     private CatalogController controller;
 
     @BeforeEach
     void setUp() {
         database = mock(JpaQueryExecutor.class);
+        notificationInbox = mock(NotificationInboxStore.class);
         Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
-        controller = new CatalogController(database, new ObjectMapper(), validator);
+        controller = new CatalogController(
+                database,
+                new ObjectMapper(),
+                validator,
+                notificationInbox);
         when(database.query(contains("FOR UPDATE"), any(Object[].class)))
                 .thenReturn(List.<Object[]>of(new Object[]{new BigDecimal("12.50")}));
         when(database.execute(anyString(), any(Object[].class))).thenReturn(1);
@@ -49,7 +57,12 @@ class CatalogControllerTest {
                         """,
                 null);
 
-        verify(database).execute(contains("PRODUCT_PRICE_UPDATED"), any(Object[].class));
+        verify(database).insertAndGetId(contains("PRODUCT_PRICE_UPDATED"), any(Object[].class));
+        verify(notificationInbox).addProductPriceUpdate(
+                anyLong(),
+                anyLong(),
+                anyString(),
+                anyString());
     }
 
     @Test
@@ -68,6 +81,12 @@ class CatalogControllerTest {
                 null);
 
         verify(database, never())
-                .execute(contains("PRODUCT_PRICE_UPDATED"), any(Object[].class));
+                .insertAndGetId(contains("PRODUCT_PRICE_UPDATED"), any(Object[].class));
+        verify(notificationInbox, never())
+                .addProductPriceUpdate(
+                        anyLong(),
+                        anyLong(),
+                        anyString(),
+                        anyString());
     }
 }

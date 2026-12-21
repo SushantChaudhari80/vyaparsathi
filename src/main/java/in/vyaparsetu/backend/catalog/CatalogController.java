@@ -2,6 +2,7 @@ package in.vyaparsetu.backend.catalog;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import in.vyaparsetu.backend.notifications.NotificationInboxStore;
 import in.vyaparsetu.backend.persistence.JpaQueryExecutor;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.ConstraintViolation;
@@ -44,14 +45,17 @@ public class CatalogController {
     private final JpaQueryExecutor database;
     private final ObjectMapper objectMapper;
     private final Validator validator;
+    private final NotificationInboxStore notificationInbox;
 
     public CatalogController(
             JpaQueryExecutor database,
             ObjectMapper objectMapper,
-            Validator validator) {
+            Validator validator,
+            NotificationInboxStore notificationInbox) {
         this.database = database;
         this.objectMapper = objectMapper;
         this.validator = validator;
+        this.notificationInbox = notificationInbox;
     }
 
     public record Category(@NotBlank String name, Long parentId, String description) {
@@ -235,7 +239,7 @@ public class CatalogController {
             throw new IllegalArgumentException("Product not found");
         }
         if (previousPrice.compareTo(product.sellingPrice()) != 0) {
-            database.execute(
+            long outboxId = database.insertAndGetId(
                     """
                             INSERT INTO notification_outbox(
                                 event_type, aggregate_type, aggregate_id, payload
@@ -248,6 +252,11 @@ public class CatalogController {
                     id,
                     product.productName(),
                     product.sellingPrice());
+            notificationInbox.addProductPriceUpdate(
+                    outboxId,
+                    id,
+                    product.productName(),
+                    product.sellingPrice().toPlainString());
         }
         return Map.of("message", "Product updated");
     }

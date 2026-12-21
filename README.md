@@ -21,6 +21,10 @@ Spring Boot REST backend for the single-distributor / multiple-retailer applicat
 | POST | `/api/v1/devices/tokens` | Authenticated |
 | GET | `/api/v1/devices/tokens` | Authenticated |
 | DELETE | `/api/v1/devices/tokens/{id}` | Authenticated |
+| GET | `/api/v1/notifications?limit=&offset=&unreadOnly=` | ADMIN, RETAILER |
+| PATCH | `/api/v1/notifications/{notificationId}/read` | ADMIN, RETAILER |
+| PATCH | `/api/v1/notifications/read-all` | ADMIN, RETAILER |
+| POST | `/api/v1/admin/announcements` | ADMIN |
 | GET | `/api/v1/categories` | Authenticated |
 | GET | `/api/v1/products` | Authenticated |
 | POST | `/api/v1/admin/categories` | ADMIN |
@@ -129,6 +133,30 @@ notification outbox as part of the order transaction; the worker sends them
 after commit and retries failed sends up to five times. Delivery outcomes,
 including missing device tokens, are logged in the backend console without
 printing FCM tokens or credential contents.
+
+## Notification inbox and announcements
+
+`GET /api/v1/notifications?limit=20&offset=0&unreadOnly=false` returns the
+authenticated user's inbox, newest first, with `total` and `unreadCount`.
+Inbox records are scoped to the authenticated user; admins receive retailer
+order-placement notifications and retailers receive notifications for their
+own order status and collected payments. Product price updates are also stored
+for retailers. Use `PATCH /api/v1/notifications/{notificationId}/read` to mark
+one item read, or `PATCH /api/v1/notifications/read-all` to mark all inbox
+items read.
+
+Admins can publish an announcement or offer to active retailers:
+
+```bash
+curl -X POST http://localhost:8080/api/v1/admin/announcements \
+ -H 'Authorization: Bearer ADMIN_ACCESS_TOKEN' \
+ -H 'Content-Type: application/json' \
+ -d '{"title":"Weekly offer","body":"Special pricing on selected products this week."}'
+```
+
+The announcement and per-retailer inbox entries are stored transactionally;
+the existing notification worker sends its Firebase push to active retailer
+devices and retries failed delivery.
 
 ## Create retailer (ADMIN token required)
 

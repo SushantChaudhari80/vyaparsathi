@@ -39,7 +39,7 @@ public class NotificationOutboxWorker {
                 String error = "No active device tokens for notification recipient";
                 store.markFailed(event, error);
                 LOGGER.warn(
-                        "FCM notification not sent: event={}, orderId={}, reason={}",
+                        "FCM notification not sent: event={}, aggregateId={}, reason={}",
                         event.eventType(),
                         event.aggregateId(),
                         error);
@@ -51,7 +51,7 @@ public class NotificationOutboxWorker {
                 String error = "Firebase rejected delivery to all " + tokens.size() + " devices";
                 store.markFailed(event, error);
                 LOGGER.error(
-                        "FCM notification not sent: event={}, orderId={}, devices={}, failures={}",
+                        "FCM notification not sent: event={}, aggregateId={}, devices={}, failures={}",
                         event.eventType(),
                         event.aggregateId(),
                         tokens.size(),
@@ -61,7 +61,7 @@ public class NotificationOutboxWorker {
 
             store.markSent(event.id());
             LOGGER.info(
-                    "FCM notification sent: event={}, orderId={}, delivered={}, failed={}",
+                    "FCM notification sent: event={}, aggregateId={}, delivered={}, failed={}",
                     event.eventType(),
                     event.aggregateId(),
                     response.getSuccessCount(),
@@ -71,7 +71,7 @@ public class NotificationOutboxWorker {
                     ? exception.getClass().getSimpleName()
                     : exception.getMessage());
             LOGGER.error(
-                    "FCM notification failed: event={}, orderId={}, attempt={}",
+                    "FCM notification failed: event={}, aggregateId={}, attempt={}",
                     event.eventType(),
                     event.aggregateId(),
                     event.attemptCount(),
@@ -81,7 +81,7 @@ public class NotificationOutboxWorker {
                     ? exception.getClass().getSimpleName()
                     : exception.getMessage());
             LOGGER.error(
-                    "FCM notification processing failed: event={}, orderId={}, attempt={}",
+                    "FCM notification processing failed: event={}, aggregateId={}, attempt={}",
                     event.eventType(),
                     event.aggregateId(),
                     event.attemptCount(),

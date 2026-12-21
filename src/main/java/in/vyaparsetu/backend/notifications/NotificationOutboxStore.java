@@ -80,7 +80,8 @@ public class NotificationOutboxStore {
                               AND dt.is_active
                               AND dt.platform = 'ANDROID'
                             """);
-        } else if ("PRODUCT_PRICE_UPDATED".equals(message.eventType())) {
+        } else if ("PRODUCT_PRICE_UPDATED".equals(message.eventType())
+                || "ANNOUNCEMENT".equals(message.eventType())) {
             rows = database.query(
                     """
                             SELECT dt.fcm_token
@@ -91,6 +92,7 @@ public class NotificationOutboxStore {
                             WHERE r.code = 'RETAILER'
                               AND u.is_active
                               AND retailer.is_active
+                              AND retailer.deleted_at IS NULL
                               AND dt.is_active
                             """);
         } else if (message.recipientUserId() != null) {

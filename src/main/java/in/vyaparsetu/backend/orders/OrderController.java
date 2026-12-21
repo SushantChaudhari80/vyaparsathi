@@ -1,5 +1,6 @@
 package in.vyaparsetu.backend.orders;
 
+import in.vyaparsetu.backend.notifications.NotificationInboxStore;
 import in.vyaparsetu.backend.persistence.JpaQueryExecutor;
 import in.vyaparsetu.backend.payments.PaymentHistoryService;
 import in.vyaparsetu.backend.security.AuthPrincipal;
@@ -55,10 +56,15 @@ public class OrderController {
 
     private final JpaQueryExecutor database;
     private final PaymentHistoryService paymentHistory;
+    private final NotificationInboxStore notificationInbox;
 
-    public OrderController(JpaQueryExecutor database, PaymentHistoryService paymentHistory) {
+    public OrderController(
+            JpaQueryExecutor database,
+            PaymentHistoryService paymentHistory,
+            NotificationInboxStore notificationInbox) {
         this.database = database;
         this.paymentHistory = paymentHistory;
+        this.notificationInbox = notificationInbox;
     }
 
     public record Item(
@@ -189,16 +195,31 @@ public class OrderController {
                         """,
                 orderId,
                 user.userId());
-        database.execute(
+        long outboxId = database.insertAndGetId(
                 """
                         INSERT INTO notification_outbox(
                             event_type, aggregate_type, aggregate_id, payload
                         )
-                        VALUES ('NEW_ORDER', 'ORDER', ?, CAST(? AS JSONB))
+                        VALUES (
+                            'NEW_ORDER', 'ORDER', ?,
+                            jsonb_build_object(
+                                'orderId', ?, 'orderNumber', ?, 'retailerId', ?,
+                                'retailerName', (
+                                    SELECT business_name FROM retailers WHERE id = ?
+                                )
+                            )
+                        )
                         """,
                 orderId,
-                "{\"orderId\":" + orderId
-                        + ",\"orderNumber\":\"" + orderNumber + "\"}");
+                orderId,
+                orderNumber,
+                user.retailerId(),
+                user.retailerId());
+        notificationInbox.addOrderPlaced(
+                outboxId,
+                orderId,
+                orderNumber,
+                user.retailerId());
 
         return Map.of(
                 "orderId", orderId,
@@ -528,7 +549,7 @@ public class OrderController {
                 request.status(),
                 user.userId(),
                 request.remarks());
-        database.execute(
+        long outboxId = database.insertAndGetId(
                 """
                         INSERT INTO notification_outbox(
                             event_type, aggregate_type, aggregate_id,
@@ -542,6 +563,12 @@ public class OrderController {
                         )
                         """,
                 id,
+                retailerUserId,
+                id,
+                orderNumber,
+                request.status());
+        notificationInbox.addOrderStatus(
+                outboxId,
                 retailerUserId,
                 id,
                 orderNumber,
@@ -614,7 +641,7 @@ public class OrderController {
                 payment.paymentDate(),
                 payment.referenceNumber(),
                 payment.notes());
-        database.execute(
+        long outboxId = database.insertAndGetId(
                 """
                         INSERT INTO notification_outbox(
                             event_type, aggregate_type, aggregate_id,
@@ -628,6 +655,12 @@ public class OrderController {
                         )
                         """,
                 id,
+                retailerUserId,
+                id,
+                orderNumber,
+                payment.amount().toPlainString());
+        notificationInbox.addPaymentCollected(
+                outboxId,
                 retailerUserId,
                 id,
                 orderNumber,
