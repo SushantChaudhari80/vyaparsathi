@@ -59,8 +59,17 @@ class RetailerControllerTest {
 
         verify(database).execute(contains("UPDATE retailers"), any(Object[].class));
         verify(database).execute(contains("UPDATE users"), any(Object[].class));
-        verify(database).execute(contains("UPDATE retailer_addresses"), any(Object[].class));
         verify(database).execute(contains("UPDATE refresh_tokens"), any(Object[].class));
+    }
+
+    @Test
+    void reactivateRestoresRetailerAndLinkedAccounts() {
+        when(database.execute(anyString(), any(Object[].class))).thenReturn(1);
+
+        controller.reactivate(RETAILER_ID);
+
+        verify(database).execute(contains("UPDATE retailers"), any(Object[].class));
+        verify(database).execute(contains("UPDATE users"), any(Object[].class));
     }
 
     @Test

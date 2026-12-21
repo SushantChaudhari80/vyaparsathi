@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -136,6 +137,32 @@ public class RetailerController {
         return Map.of("retailerId", retailerId, "message", "Retailer updated");
     }
 
+    @PatchMapping("/{retailerId}/reactivate")
+    @Transactional
+    public Map<String, Object> reactivate(@PathVariable long retailerId) {
+        int updated = database.execute(
+                """
+                        UPDATE retailers
+                        SET is_active = TRUE, deleted_at = NULL,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE id = ? AND deleted_at IS NOT NULL
+                        """,
+                retailerId);
+        if (updated == 0) {
+            throw retailerNotFound();
+        }
+
+        database.execute(
+                """
+                        UPDATE users
+                        SET is_active = TRUE, updated_at = CURRENT_TIMESTAMP
+                        WHERE retailer_id = ?
+                        """,
+                retailerId);
+
+        return Map.of("retailerId", retailerId, "message", "Retailer reactivated");
+    }
+
     @DeleteMapping("/{retailerId}")
     @Transactional
     public Map<String, Object> delete(@PathVariable long retailerId) {
@@ -156,13 +183,6 @@ public class RetailerController {
                         UPDATE users
                         SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP
                         WHERE retailer_id = ?
-                        """,
-                retailerId);
-        database.execute(
-                """
-                        UPDATE retailer_addresses
-                        SET is_active = FALSE, is_default = FALSE
-                        WHERE retailer_id = ? AND is_active = TRUE
                         """,
                 retailerId);
         database.execute(

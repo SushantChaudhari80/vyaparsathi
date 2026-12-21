@@ -31,6 +31,7 @@ Spring Boot REST backend for the single-distributor / multiple-retailer applicat
 | GET | `/api/v1/admin/retailers` | ADMIN |
 | PUT | `/api/v1/admin/retailers/{retailerId}` | ADMIN |
 | DELETE | `/api/v1/admin/retailers/{retailerId}` | ADMIN |
+| PATCH | `/api/v1/admin/retailers/{retailerId}/reactivate` | ADMIN |
 | POST | `/api/v1/retailer/orders` | RETAILER |
 | GET | `/api/v1/retailer/orders` | RETAILER |
 | GET | `/api/v1/admin/orders` | ADMIN |
@@ -141,8 +142,11 @@ Update retailer details with `PUT /api/v1/admin/retailers/{retailerId}` and the
 same profile fields used during creation, excluding the password. Deactivate a
 retailer with `DELETE /api/v1/admin/retailers/{retailerId}`. This is a
 soft-delete: the retailer is marked inactive and hidden from the retailer list,
-its linked accounts and addresses are deactivated, and refresh tokens are
-revoked. Historical orders remain intact.
+its linked accounts are deactivated, and refresh tokens are revoked. Historical
+orders and address activation states remain intact. Reactivate it with
+`PATCH /api/v1/admin/retailers/{retailerId}/reactivate`; this restores the
+retailer and linked accounts. The retailer can log in again and obtain new
+tokens.
 
 Create categories using `/api/v1/admin/categories`, then create products using `/api/v1/admin/products`. Unit IDs are seeded by migration: 1 kg, 2 bag, 3 piece, 4 packet, 5 litre, 6 metric tonne. Suggested categories include Hardware, Cattle Feed, Shengdana Pend, Goli Pend and Sarki.
 
