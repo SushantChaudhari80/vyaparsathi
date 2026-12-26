@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -113,6 +115,68 @@ class CatalogControllerTest {
         verify(database).query(
                 org.mockito.ArgumentMatchers.argThat(sql ->
                         sql.contains("p.owner_admin_id = ?")),
+                any(Object[].class));
+    }
+
+    @Test
+    void adminCategoryListIsTenantScopedAndIncludesInactiveCategories() {
+        AuthPrincipal principal = new AuthPrincipal(41L, "9999999999", "ADMIN", null);
+        when(tenantAccess.requireAdminId(principal)).thenReturn(41L);
+        when(database.query(anyString(), any(Object[].class))).thenReturn(
+                List.<Object[]>of(new Object[]{3L, null, "Feed", null, false}));
+
+        List<java.util.Map<String, Object>> categories = controller.adminCategories(principal);
+
+        assertEquals(1, categories.size());
+        assertEquals(false, categories.get(0).get("active"));
+        verify(database).query(
+                org.mockito.ArgumentMatchers.argThat(sql ->
+                        sql.contains("WHERE owner_admin_id = ?")
+                                && !sql.contains("is_active = TRUE")),
+                any(Object[].class));
+    }
+
+    @Test
+    void categoryUpdateIsScopedToTheAuthenticatedAdmin() {
+        AuthPrincipal principal = new AuthPrincipal(41L, "9999999999", "ADMIN", null);
+        when(tenantAccess.requireAdminId(principal)).thenReturn(41L);
+
+        controller.updateCategory(
+                principal,
+                3L,
+                new CatalogController.Category("Updated feed", 0L, "Description"));
+
+        verify(database).execute(
+                org.mockito.ArgumentMatchers.argThat(sql ->
+                        sql.startsWith("UPDATE product_categories")
+                                && sql.contains("WHERE id = ? AND owner_admin_id = ?")),
+                any(Object[].class));
+    }
+
+    @Test
+    void categoryWithProductsCannotBeDeleted() {
+        when(database.value(contains("FROM products"), any(Object[].class))).thenReturn(1L);
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> controller.deleteCategory(null, 3L));
+
+        verify(database, never()).execute(
+                contains("DELETE FROM product_categories"),
+                any(Object[].class));
+    }
+
+    @Test
+    void unusedCategoryCanBeDeletedWithinItsAdminTenant() {
+        AuthPrincipal principal = new AuthPrincipal(41L, "9999999999", "ADMIN", null);
+        when(tenantAccess.requireAdminId(principal)).thenReturn(41L);
+        when(database.value(contains("FROM products"), any(Object[].class))).thenReturn(0L);
+        when(database.value(contains("WHERE parent_id = ?"), any(Object[].class))).thenReturn(0L);
+
+        controller.deleteCategory(principal, 3L);
+
+        verify(database).execute(
+                contains("DELETE FROM product_categories WHERE id = ? AND owner_admin_id = ?"),
                 any(Object[].class));
     }
 }

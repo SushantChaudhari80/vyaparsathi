@@ -28,7 +28,10 @@ Spring Boot REST backend for a multi-admin, multi-retailer application.
 | POST | `/api/v1/admin/announcements` | ADMIN |
 | GET | `/api/v1/categories` | Authenticated |
 | GET | `/api/v1/products` | Authenticated |
+| GET | `/api/v1/admin/categories` | ADMIN |
 | POST | `/api/v1/admin/categories` | ADMIN |
+| PUT | `/api/v1/admin/categories/{id}` | ADMIN |
+| DELETE | `/api/v1/admin/categories/{id}` | ADMIN |
 | POST | `/api/v1/admin/products` | ADMIN |
 | PUT | `/api/v1/admin/products/{id}` | ADMIN |
 | DELETE | `/api/v1/admin/products/{id}` | ADMIN |
@@ -190,7 +193,7 @@ intact. Reactivate it with
 retailer and linked accounts. The retailer can log in again and obtain new
 tokens.
 
-Create categories using `/api/v1/admin/categories`, then create products using `/api/v1/admin/products`. Unit IDs are seeded by migration: 1 kg, 2 bag, 3 piece, 4 packet, 5 litre, 6 metric tonne. Suggested categories include Hardware, Cattle Feed, Shengdana Pend, Goli Pend and Sarki.
+Create, list, update, or delete categories using `/api/v1/admin/categories`, then create products using `/api/v1/admin/products`. Admin category operations are isolated to the authenticated admin's tenant. Categories referenced by products or subcategories cannot be deleted. Unit IDs are seeded by migration: 1 kg, 2 bag, 3 piece, 4 packet, 5 litre, 6 metric tonne. Suggested categories include Hardware, Cattle Feed, Shengdana Pend, Goli Pend and Sarki.
 
 ## Business rules
 - Multiple isolated admin workspaces; each admin manages only their products,

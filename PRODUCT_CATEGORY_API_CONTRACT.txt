@@ -1,0 +1,187 @@
+VYAPARSETU PRODUCT CATEGORY API CONTRACT
+For Angular and Flutter UI integration
+
+BASE PATH
+---------
+Use the configured backend host followed by /api/v1.
+
+AUTHENTICATION AND TENANT SCOPE
+-------------------------------
+Send a valid JWT access token with every endpoint:
+
+Authorization: Bearer <ACCESS_TOKEN>
+
+Admin category endpoints require the ADMIN role. The backend determines the
+admin tenant from the authenticated JWT. Do not send ownerAdminId or adminId
+in request bodies or query parameters. Category IDs and parent IDs must belong
+to that admin's tenant.
+
+
+ADMIN CATEGORY ENDPOINTS
+------------------------
+
+1. SELECT ALL CATEGORIES
+
+GET /api/v1/admin/categories
+
+Access:
+  ADMIN only
+
+Success: 200 OK
+
+Response: JSON array, including active and inactive categories. An empty result
+is an empty array.
+
+[
+  {
+    "id": 12,
+    "parentId": 0,
+    "name": "Hardware",
+    "description": "Tools and hardware supplies",
+    "active": true
+  },
+  {
+    "id": 13,
+    "parentId": 12,
+    "name": "Fasteners",
+    "description": "",
+    "active": true
+  }
+]
+
+Fields:
+  id           Category ID.
+  parentId     Parent category ID; 0 means this category is a root category.
+  name         Category name.
+  description  Description; an empty string is returned when none is stored.
+  active       Whether the category is active.
+
+Categories are ordered by display order and then name.
+
+
+2. CREATE CATEGORY
+
+POST /api/v1/admin/categories
+Content-Type: application/json
+
+Request body:
+{
+  "name": "Hardware",
+  "parentId": 0,
+  "description": "Tools and hardware supplies"
+}
+
+Fields:
+  name         Required; must not be blank; maximum 120 characters.
+  parentId     Optional; null or 0 creates a root category. A positive ID
+               creates a subcategory and must identify a category owned by
+               the authenticated admin.
+  description  Optional; may be null.
+
+Success: 200 OK
+
+{
+  "id": 12
+}
+
+
+3. UPDATE CATEGORY
+
+PUT /api/v1/admin/categories/{id}
+Content-Type: application/json
+
+Example:
+PUT /api/v1/admin/categories/12
+
+Request body:
+{
+  "name": "Tools and Hardware",
+  "parentId": 0,
+  "description": "Updated category description"
+}
+
+This is a full update, not a partial update. Send the category fields in the
+request body. A null or 0 parentId makes the category a root category. A
+positive parentId must belong to the authenticated admin and cannot be the
+category itself or one of its descendants.
+
+Success: 200 OK
+
+{
+  "message": "Category updated"
+}
+
+
+4. DELETE CATEGORY
+
+DELETE /api/v1/admin/categories/{id}
+
+Example:
+DELETE /api/v1/admin/categories/12
+
+Success: 200 OK
+
+{
+  "message": "Category deleted"
+}
+
+A category cannot be deleted while it has products or subcategories. Remove
+or reassign those references first. Deleting a category does not delete its
+products or child categories.
+
+
+CATEGORY LIST FOR CATALOG SELECTION
+-----------------------------------
+The existing authenticated category-list endpoint remains available:
+
+GET /api/v1/categories
+
+This endpoint returns active categories only, scoped to the authenticated
+admin's tenant (including a retailer account linked to that admin). It does
+not include the "active" field. Root categories have parentId 0.
+
+Success: 200 OK
+
+[
+  {
+    "id": 12,
+    "parentId": 0,
+    "name": "Hardware",
+    "description": "Tools and hardware supplies"
+  }
+]
+
+Use GET /api/v1/admin/categories in the admin category-management screen.
+Use GET /api/v1/categories where the UI needs active categories for catalog
+selection.
+
+
+ERROR RESPONSES
+---------------
+400 Bad Request
+  Invalid category fields, a missing/foreign parent category, an unknown
+  category ID, a circular parent relationship, a duplicate category name, or
+  an attempt to delete a category with products or subcategories.
+
+  The API returns a JSON object with timestamp and message fields, for example:
+  {
+    "timestamp": "2026-12-26T05:20:00Z",
+    "message": "Category has products or subcategories and cannot be deleted"
+  }
+
+401 Unauthorized
+  The JWT is missing, invalid, or expired.
+
+403 Forbidden
+  The authenticated user does not have the ADMIN role for an admin endpoint.
+
+
+UI INTEGRATION NOTES
+--------------------
+1. Include the JWT bearer token on every request.
+2. Never select or submit an admin/tenant ID; tenant ownership comes from JWT.
+3. Treat parentId 0 as the root category value when displaying or submitting
+   root categories.
+4. Refresh the category list after create, update, or delete succeeds.
+5. Use GET /api/v1/admin/categories to show inactive categories in the
+   management screen; GET /api/v1/categories intentionally filters them out.

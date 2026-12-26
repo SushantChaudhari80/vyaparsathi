@@ -14,6 +14,8 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,7 +66,10 @@ public class CatalogController {
         this.tenantAccess = tenantAccess;
     }
 
-    public record Category(@NotBlank String name, Long parentId, String description) {
+    public record Category(
+            @NotBlank @Size(max = 120) String name,
+            @PositiveOrZero Long parentId,
+            String description) {
     }
 
     public record Product(
@@ -107,14 +112,15 @@ public class CatalogController {
             @AuthenticationPrincipal AuthPrincipal principal,
             @Valid @RequestBody Category category) {
         long adminId = tenantAccess.requireAdminId(principal);
-        if (category.parentId() != null) {
+        Long parentId = normalizeParentId(category.parentId());
+        if (parentId != null) {
             Number parentCount = (Number) database.value(
                     """
                             SELECT COUNT(*)
                             FROM product_categories
                             WHERE id = ? AND owner_admin_id = ?
                             """,
-                    category.parentId(),
+                    parentId,
                     adminId);
             if (parentCount.longValue() == 0) {
                 throw new IllegalArgumentException("Parent category not found");
@@ -129,9 +135,122 @@ public class CatalogController {
                         """,
                 adminId,
                 category.name(),
-                category.parentId(),
+                parentId,
                 category.description());
         return Map.of("id", id);
+    }
+
+    @GetMapping("/admin/categories")
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<Map<String, Object>> adminCategories(
+            @AuthenticationPrincipal AuthPrincipal principal) {
+        List<Object[]> rows = database.query(
+                """
+                        SELECT id, parent_id, name, description, is_active
+                        FROM product_categories
+                        WHERE owner_admin_id = ?
+                        ORDER BY display_order, name
+                        """,
+                tenantAccess.requireAdminId(principal));
+        List<Map<String, Object>> categories = new ArrayList<>(rows.size());
+        for (Object[] row : rows) {
+            Map<String, Object> category = new LinkedHashMap<>();
+            category.put("id", ((Number) row[0]).longValue());
+            Object parentId = row[1];
+            category.put("parentId", parentId == null ? 0L : ((Number) parentId).longValue());
+            category.put("name", row[2]);
+            category.put("description", Objects.toString(row[3], ""));
+            category.put("active", row[4]);
+            categories.add(category);
+        }
+        return categories;
+    }
+
+    @PutMapping("/admin/categories/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public Map<String, String> updateCategory(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @PathVariable long id,
+            @Valid @RequestBody Category category) {
+        long adminId = tenantAccess.requireAdminId(principal);
+        requireCategoryOwned(id, adminId);
+        Long parentId = normalizeParentId(category.parentId());
+        if (parentId != null) {
+            requireCategoryOwned(parentId, adminId);
+            Number descendantCount = (Number) database.value(
+                    """
+                            WITH RECURSIVE descendants(id) AS (
+                                SELECT id FROM product_categories
+                                WHERE id = ? AND owner_admin_id = ?
+                                UNION
+                                SELECT child.id FROM product_categories child
+                                JOIN descendants parent ON child.parent_id = parent.id
+                                WHERE child.owner_admin_id = ?
+                            )
+                            SELECT COUNT(*) FROM descendants WHERE id = ?
+                            """,
+                    id,
+                    adminId,
+                    adminId,
+                    parentId);
+            if (descendantCount.longValue() > 0) {
+                throw new IllegalArgumentException(
+                        "Parent category cannot be this category or one of its descendants");
+            }
+        }
+        int updated = database.execute(
+                """
+                        UPDATE product_categories
+                        SET name = ?, parent_id = ?, description = ?,
+                            updated_at = CURRENT_TIMESTAMP
+                        WHERE id = ? AND owner_admin_id = ?
+                        """,
+                category.name(),
+                        parentId,
+                category.description(),
+                id,
+                adminId);
+        if (updated == 0) {
+            throw new IllegalArgumentException("Category not found");
+        }
+        return Map.of("message", "Category updated");
+    }
+
+    @DeleteMapping("/admin/categories/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public Map<String, String> deleteCategory(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @PathVariable long id) {
+        long adminId = tenantAccess.requireAdminId(principal);
+        requireCategoryOwned(id, adminId);
+        Number productCount = (Number) database.value(
+                """
+                        SELECT COUNT(*) FROM products
+                        WHERE category_id = ? AND owner_admin_id = ?
+                        """,
+                id,
+                adminId);
+        Number childCount = (Number) database.value(
+                """
+                        SELECT COUNT(*) FROM product_categories
+                        WHERE parent_id = ? AND owner_admin_id = ?
+                        """,
+                id,
+                adminId);
+        if (productCount.longValue() > 0 || childCount.longValue() > 0) {
+            throw new IllegalArgumentException(
+                    "Category has products or subcategories and cannot be deleted");
+        }
+        int deleted = database.execute(
+                "DELETE FROM product_categories WHERE id = ? AND owner_admin_id = ?",
+                id,
+                adminId);
+        if (deleted == 0) {
+            throw new IllegalArgumentException("Category not found");
+        }
+        return Map.of("message", "Category deleted");
     }
 
     @GetMapping("/products")
@@ -334,6 +453,10 @@ public class CatalogController {
         if (categoryCount.longValue() == 0) {
             throw new IllegalArgumentException("Category not found");
         }
+    }
+
+    private static Long normalizeParentId(Long parentId) {
+        return parentId == null || parentId == 0 ? null : parentId;
     }
 
     private Product parseAndValidateProduct(String productJson) {
