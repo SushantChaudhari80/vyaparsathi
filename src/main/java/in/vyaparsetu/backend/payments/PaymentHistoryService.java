@@ -49,8 +49,28 @@ public class PaymentHistoryService {
             LocalDate paymentDate,
             String referenceNumber,
             String notes) {
-        List<Object[]> retailerRows = database.query(
-                """
+        return collectForRetailer(
+                retailerId,
+                adminUserId,
+                null,
+                amount,
+                paymentMethod,
+                paymentDate,
+                referenceNumber,
+                notes);
+    }
+
+    @Transactional
+    public Map<String, Object> collectForRetailer(
+            long retailerId,
+            long adminUserId,
+            Long ownerAdminId,
+            BigDecimal amount,
+            String paymentMethod,
+            LocalDate paymentDate,
+            String referenceNumber,
+            String notes) {
+        String retailerSql = """
                         SELECT retailer.id,
                                (
                                    SELECT retailer_user.id
@@ -65,9 +85,17 @@ public class PaymentHistoryService {
                                )
                         FROM retailers retailer
                         WHERE retailer.id = ? AND retailer.deleted_at IS NULL
-                        FOR UPDATE
-                        """,
-                retailerId);
+                        """;
+        List<Object> retailerParameters = new ArrayList<>();
+        retailerParameters.add(retailerId);
+        if (ownerAdminId != null) {
+            retailerSql += " AND retailer.owner_admin_id = ?";
+            retailerParameters.add(ownerAdminId);
+        }
+        retailerSql += " FOR UPDATE";
+        List<Object[]> retailerRows = database.query(
+                retailerSql,
+                retailerParameters.toArray());
         if (retailerRows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Retailer not found");
         }
@@ -216,6 +244,17 @@ public class PaymentHistoryService {
             LocalDate to,
             int limit,
             int offset) {
+        return history(retailerId, null, from, to, limit, offset);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> history(
+            Long retailerId,
+            Long ownerAdminId,
+            LocalDate from,
+            LocalDate to,
+            int limit,
+            int offset) {
         StringBuilder sql = new StringBuilder(
                 """
                         SELECT h.entry_type, h.entry_id, h.payment_id, h.order_id,
@@ -282,6 +321,16 @@ public class PaymentHistoryService {
             sql.append(" AND h.retailer_id = ?");
             parameters.add(retailerId);
         }
+        if (ownerAdminId != null) {
+            sql.append("""
+                     AND EXISTS (
+                         SELECT 1 FROM retailers tenant_retailer
+                         WHERE tenant_retailer.id = h.retailer_id
+                           AND tenant_retailer.owner_admin_id = ?
+                     )
+                    """);
+            parameters.add(ownerAdminId);
+        }
         if (from != null) {
             sql.append(" AND h.entry_date >= ?");
             parameters.add(Date.valueOf(from));
@@ -323,17 +372,27 @@ public class PaymentHistoryService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> dues(long retailerId) {
-        List<Object[]> rows = database.query(
-                """
-                        SELECT r.id, r.business_name,
-                               COALESCE(SUM(o.grand_total), 0),
-                               COALESCE(SUM(o.paid_amount), 0)
-                        FROM retailers r
-                        LEFT JOIN orders o ON o.retailer_id = r.id
-                        WHERE r.id = ? AND r.deleted_at IS NULL
-                        GROUP BY r.id, r.business_name
-                        """,
-                retailerId);
+        return dues(retailerId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> dues(long retailerId, Long ownerAdminId) {
+        String sql = """
+                SELECT r.id, r.business_name,
+                       COALESCE(SUM(o.grand_total), 0),
+                       COALESCE(SUM(o.paid_amount), 0)
+                FROM retailers r
+                LEFT JOIN orders o ON o.retailer_id = r.id
+                WHERE r.id = ? AND r.deleted_at IS NULL
+                """;
+        List<Object> parameters = new ArrayList<>();
+        parameters.add(retailerId);
+        if (ownerAdminId != null) {
+            sql += " AND r.owner_admin_id = ?";
+            parameters.add(ownerAdminId);
+        }
+        sql += " GROUP BY r.id, r.business_name";
+        List<Object[]> rows = database.query(sql, parameters.toArray());
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Retailer not found");
         }
@@ -343,17 +402,26 @@ public class PaymentHistoryService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> allDues() {
-        List<Object[]> rows = database.query(
-                """
-                        SELECT r.id, r.business_name,
-                               COALESCE(SUM(o.grand_total), 0),
-                               COALESCE(SUM(o.paid_amount), 0)
-                        FROM retailers r
-                        LEFT JOIN orders o ON o.retailer_id = r.id
-                        WHERE r.deleted_at IS NULL
-                        GROUP BY r.id, r.business_name
-                        ORDER BY r.business_name, r.id
-                        """);
+        return allDues(null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> allDues(Long ownerAdminId) {
+        String sql = """
+                SELECT r.id, r.business_name,
+                       COALESCE(SUM(o.grand_total), 0),
+                       COALESCE(SUM(o.paid_amount), 0)
+                FROM retailers r
+                LEFT JOIN orders o ON o.retailer_id = r.id
+                WHERE r.deleted_at IS NULL
+                """;
+        if (ownerAdminId != null) {
+            sql += " AND r.owner_admin_id = ?";
+        }
+        sql += " GROUP BY r.id, r.business_name ORDER BY r.business_name, r.id";
+        List<Object[]> rows = ownerAdminId == null
+                ? database.query(sql)
+                : database.query(sql, ownerAdminId);
         return rows.stream().map(PaymentHistoryService::duesResponse).toList();
     }
 

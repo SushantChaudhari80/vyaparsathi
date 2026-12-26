@@ -5,6 +5,7 @@ import in.vyaparsetu.backend.notifications.NotificationOutboxCreatedEvent;
 import in.vyaparsetu.backend.persistence.JpaQueryExecutor;
 import in.vyaparsetu.backend.payments.PaymentHistoryService;
 import in.vyaparsetu.backend.security.AuthPrincipal;
+import in.vyaparsetu.backend.security.TenantAccess;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
@@ -60,16 +61,19 @@ public class OrderController {
     private final PaymentHistoryService paymentHistory;
     private final NotificationInboxStore notificationInbox;
     private final ApplicationEventPublisher eventPublisher;
+    private final TenantAccess tenantAccess;
 
     public OrderController(
             JpaQueryExecutor database,
             PaymentHistoryService paymentHistory,
             NotificationInboxStore notificationInbox,
-            ApplicationEventPublisher eventPublisher) {
+            ApplicationEventPublisher eventPublisher,
+            TenantAccess tenantAccess) {
         this.database = database;
         this.paymentHistory = paymentHistory;
         this.notificationInbox = notificationInbox;
         this.eventPublisher = eventPublisher;
+        this.tenantAccess = tenantAccess;
     }
 
     public record Item(
@@ -103,6 +107,7 @@ public class OrderController {
         if (user.retailerId() == null) {
             throw new IllegalArgumentException("Retailer account is not linked");
         }
+        long adminId = tenantAccess.requireAdminId(user);
 
         if (request.deliveryAddressId() != null) {
             Number addressCount = (Number) database.value(
@@ -145,9 +150,10 @@ public class OrderController {
                             SELECT p.id, p.product_name, p.selling_price, u.name
                             FROM products p
                             JOIN units u ON u.id = p.unit_id
-                            WHERE p.id = ?
+                            WHERE p.id = ? AND p.owner_admin_id = ?
                             """,
-                    item.productId());
+                    item.productId(),
+                    adminId);
 
             if (rows.isEmpty()) {
                 throw new IllegalArgumentException("Product unavailable: " + item.productId());
@@ -264,7 +270,8 @@ public class OrderController {
 
     @GetMapping("/admin/orders")
     @PreAuthorize("hasRole('ADMIN')")
-    public List<Map<String, Object>> all() {
+    public List<Map<String, Object>> all(
+            @AuthenticationPrincipal AuthPrincipal principal) {
         List<Object[]> rows = database.query(
                 """
                         SELECT o.id, o.order_number, o.order_status, o.payment_status,
@@ -273,8 +280,10 @@ public class OrderController {
                         FROM orders o
                         JOIN retailers r ON r.id = o.retailer_id
                         LEFT JOIN retailer_addresses a ON a.id = o.delivery_address_id
+                        WHERE r.owner_admin_id = ?
                         ORDER BY o.placed_at DESC
-                        """);
+                        """,
+                tenantAccess.requireAdminId(principal));
 
         List<Map<String, Object>> orders = new ArrayList<>(rows.size());
         for (Object[] row : rows) {
@@ -294,7 +303,10 @@ public class OrderController {
     }
 
     @GetMapping("/admin/orders/{id}")
-    public Map<String, Object> details(@PathVariable long id) {
+    @PreAuthorize("hasRole('ADMIN')")
+    public Map<String, Object> details(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @PathVariable long id) {
         List<Object[]> rows = database.query(
                 """
                         SELECT o.id, o.order_number, o.retailer_id, o.delivery_address_id,
@@ -313,9 +325,10 @@ public class OrderController {
                         FROM orders o
                         JOIN retailers r ON r.id = o.retailer_id
                         LEFT JOIN users collector ON collector.id = o.payment_collected_by
-                        WHERE o.id = ?
+                        WHERE o.id = ? AND r.owner_admin_id = ?
                         """,
-                id);
+                id,
+                tenantAccess.requireAdminId(principal));
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found");
         }
@@ -508,9 +521,11 @@ public class OrderController {
                                    )
                                )
                         FROM orders o
-                        WHERE o.id = ?
+                        JOIN retailers retailer ON retailer.id = o.retailer_id
+                        WHERE o.id = ? AND retailer.owner_admin_id = ?
                         """,
-                id);
+                id,
+                tenantAccess.requireAdminId(user));
         if (rows.isEmpty()) {
             throw new IllegalArgumentException("Order not found");
         }
@@ -606,10 +621,12 @@ public class OrderController {
                                ),
                                o.retailer_id
                         FROM orders o
-                        WHERE o.id = ?
+                        JOIN retailers retailer ON retailer.id = o.retailer_id
+                        WHERE o.id = ? AND retailer.owner_admin_id = ?
                         FOR UPDATE
                         """,
-                id);
+                id,
+                tenantAccess.requireAdminId(user));
         if (rows.isEmpty()) {
             throw new IllegalArgumentException("Order not found");
         }

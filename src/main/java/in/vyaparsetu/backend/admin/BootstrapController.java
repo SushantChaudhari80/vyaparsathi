@@ -54,6 +54,7 @@ public class BootstrapController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
 
+        database.query("SELECT pg_advisory_xact_lock(610743223)");
         Number adminCount = (Number) database.value(
                 """
                         SELECT COUNT(*)
@@ -75,6 +76,33 @@ public class BootstrapController {
                 admin.mobileNumber(),
                 admin.fullName(),
                 passwordEncoder.encode(admin.password()));
+        database.execute(
+                """
+                        UPDATE retailers
+                        SET owner_admin_id = (
+                            SELECT id FROM users WHERE mobile_number = ?
+                        )
+                        WHERE owner_admin_id IS NULL
+                        """,
+                admin.mobileNumber());
+        database.execute(
+                """
+                        UPDATE product_categories
+                        SET owner_admin_id = (
+                            SELECT id FROM users WHERE mobile_number = ?
+                        )
+                        WHERE owner_admin_id IS NULL
+                        """,
+                admin.mobileNumber());
+        database.execute(
+                """
+                        UPDATE products
+                        SET owner_admin_id = (
+                            SELECT id FROM users WHERE mobile_number = ?
+                        )
+                        WHERE owner_admin_id IS NULL
+                        """,
+                admin.mobileNumber());
 
         return Map.of("message", "Initial admin created. Remove bootstrap secret now.");
     }

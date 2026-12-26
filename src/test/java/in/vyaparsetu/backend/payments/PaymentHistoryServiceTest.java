@@ -114,6 +114,20 @@ class PaymentHistoryServiceTest {
                 0), database.lastParameters);
     }
 
+    @Test
+    void adminHistoryFiltersEntriesToTheOwningAdmin() {
+        HistoryDatabase database = new HistoryDatabase();
+        PaymentHistoryService service = new PaymentHistoryService(
+                database,
+                mock(NotificationInboxStore.class),
+                mock(ApplicationEventPublisher.class));
+
+        service.history(null, 19L, null, null, 100, 0);
+
+        assertTrue(database.lastSql.contains("tenant_retailer.owner_admin_id = ?"));
+        assertEquals(19L, database.lastParameters.get(0));
+    }
+
     private static final class RecordingDatabase extends JpaQueryExecutor {
         private int transactionInserts;
         private int allocationWrites;

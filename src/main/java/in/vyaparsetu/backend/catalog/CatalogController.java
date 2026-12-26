@@ -4,6 +4,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import in.vyaparsetu.backend.notifications.NotificationInboxStore;
 import in.vyaparsetu.backend.persistence.JpaQueryExecutor;
+import in.vyaparsetu.backend.security.AuthPrincipal;
+import in.vyaparsetu.backend.security.TenantAccess;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Valid;
@@ -13,6 +15,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -46,16 +49,19 @@ public class CatalogController {
     private final ObjectMapper objectMapper;
     private final Validator validator;
     private final NotificationInboxStore notificationInbox;
+    private final TenantAccess tenantAccess;
 
     public CatalogController(
             JpaQueryExecutor database,
             ObjectMapper objectMapper,
             Validator validator,
-            NotificationInboxStore notificationInbox) {
+            NotificationInboxStore notificationInbox,
+            TenantAccess tenantAccess) {
         this.database = database;
         this.objectMapper = objectMapper;
         this.validator = validator;
         this.notificationInbox = notificationInbox;
+        this.tenantAccess = tenantAccess;
     }
 
     public record Category(@NotBlank String name, Long parentId, String description) {
@@ -71,14 +77,16 @@ public class CatalogController {
     }
 
     @GetMapping("/categories")
-    public List<Map<String, Object>> categories() {
+    public List<Map<String, Object>> categories(
+            @AuthenticationPrincipal AuthPrincipal principal) {
         List<Object[]> rows = database.query(
                 """
                         SELECT id, parent_id, name, description
                         FROM product_categories
-                        WHERE is_active = TRUE
+                        WHERE is_active = TRUE AND owner_admin_id = ?
                         ORDER BY display_order, name
-                        """);
+                        """,
+                tenantAccess.requireAdminId(principal));
         List<Map<String, Object>> categories = new ArrayList<>(rows.size());
         for (Object[] row : rows) {
             Map<String, Object> category = new LinkedHashMap<>();
@@ -95,12 +103,31 @@ public class CatalogController {
     @PostMapping("/admin/categories")
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
-    public Map<String, Long> createCategory(@Valid @RequestBody Category category) {
+    public Map<String, Long> createCategory(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @Valid @RequestBody Category category) {
+        long adminId = tenantAccess.requireAdminId(principal);
+        if (category.parentId() != null) {
+            Number parentCount = (Number) database.value(
+                    """
+                            SELECT COUNT(*)
+                            FROM product_categories
+                            WHERE id = ? AND owner_admin_id = ?
+                            """,
+                    category.parentId(),
+                    adminId);
+            if (parentCount.longValue() == 0) {
+                throw new IllegalArgumentException("Parent category not found");
+            }
+        }
         long id = database.insertAndGetId(
                 """
-                        INSERT INTO product_categories(name, parent_id, description)
-                        VALUES (?, ?, ?)
+                        INSERT INTO product_categories(
+                            owner_admin_id, name, parent_id, description
+                        )
+                        VALUES (?, ?, ?, ?)
                         """,
+                adminId,
                 category.name(),
                 category.parentId(),
                 category.description());
@@ -109,6 +136,7 @@ public class CatalogController {
 
     @GetMapping("/products")
     public List<Map<String, Object>> products(
+            @AuthenticationPrincipal AuthPrincipal principal,
             @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) String search) {
         String query = search == null ? "" : search.trim();
@@ -121,6 +149,7 @@ public class CatalogController {
                         JOIN product_categories c ON c.id = p.category_id
                         JOIN units u ON u.id = p.unit_id
                         WHERE (CAST(? AS BIGINT) IS NULL OR p.category_id = ?)
+                          AND p.owner_admin_id = ?
                           AND (
                               ? = ''
                               OR p.product_name ILIKE '%' || ? || '%'
@@ -130,6 +159,7 @@ public class CatalogController {
                         """,
                 categoryId,
                 categoryId,
+                tenantAccess.requireAdminId(principal),
                 query,
                 query,
                 query);
@@ -161,18 +191,22 @@ public class CatalogController {
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
     public Map<String, Object> createProduct(
+            @AuthenticationPrincipal AuthPrincipal principal,
             @RequestPart("product") String productJson,
             @RequestPart(value = "image", required = false) MultipartFile image) {
         Product product = parseAndValidateProduct(productJson);
+        long adminId = tenantAccess.requireAdminId(principal);
+        requireCategoryOwned(product.categoryId(), adminId);
         byte[] imageData = readImage(image);
         long id = database.insertAndGetId(
                 """
                         INSERT INTO products(
-                            category_id, unit_id, product_name, description, brand_name,
-                            selling_price, image_data
+                            owner_admin_id, category_id, unit_id, product_name,
+                            description, brand_name, selling_price, image_data
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                         """,
+                adminId,
                 product.categoryId(),
                 product.unitId(),
                 product.productName(),
@@ -187,14 +221,22 @@ public class CatalogController {
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
     public Map<String, String> updateProduct(
+            @AuthenticationPrincipal AuthPrincipal principal,
             @PathVariable long id,
             @RequestPart("product") String productJson,
             @RequestPart(value = "image", required = false) MultipartFile image) {
         Product product = parseAndValidateProduct(productJson);
+        long adminId = tenantAccess.requireAdminId(principal);
+        requireCategoryOwned(product.categoryId(), adminId);
         byte[] imageData = readImage(image);
         List<Object[]> existingProducts = database.query(
-                "SELECT selling_price FROM products WHERE id = ? FOR UPDATE",
-                id);
+                """
+                        SELECT selling_price FROM products
+                        WHERE id = ? AND owner_admin_id = ?
+                        FOR UPDATE
+                        """,
+                id,
+                adminId);
         if (existingProducts.isEmpty()) {
             throw new IllegalArgumentException("Product not found");
         }
@@ -208,7 +250,7 @@ public class CatalogController {
                             SET category_id = ?, unit_id = ?, product_name = ?,
                                 description = ?, brand_name = ?, selling_price = ?,
                                 image_data = ?, updated_at = CURRENT_TIMESTAMP
-                            WHERE id = ?
+                            WHERE id = ? AND owner_admin_id = ?
                             """,
                     product.categoryId(),
                     product.unitId(),
@@ -217,7 +259,8 @@ public class CatalogController {
                     product.brandName(),
                     product.sellingPrice(),
                     imageData,
-                    id);
+                    id,
+                    adminId);
         } else {
             updated = database.execute(
                     """
@@ -225,7 +268,7 @@ public class CatalogController {
                             SET category_id = ?, unit_id = ?, product_name = ?,
                                 description = ?, brand_name = ?, selling_price = ?,
                                 updated_at = CURRENT_TIMESTAMP
-                            WHERE id = ?
+                            WHERE id = ? AND owner_admin_id = ?
                             """,
                     product.categoryId(),
                     product.unitId(),
@@ -233,7 +276,8 @@ public class CatalogController {
                     product.description(),
                     product.brandName(),
                     product.sellingPrice(),
-                    id);
+                    id,
+                    adminId);
         }
         if (updated == 0) {
             throw new IllegalArgumentException("Product not found");
@@ -256,7 +300,8 @@ public class CatalogController {
                     outboxId,
                     id,
                     product.productName(),
-                    product.sellingPrice().toPlainString());
+                    product.sellingPrice().toPlainString(),
+                    adminId);
         }
         return Map.of("message", "Product updated");
     }
@@ -264,12 +309,31 @@ public class CatalogController {
     @DeleteMapping("/admin/products/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
-    public Map<String, String> deleteProduct(@PathVariable long id) {
-        int deleted = database.execute("DELETE FROM products WHERE id = ?", id);
+    public Map<String, String> deleteProduct(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @PathVariable long id) {
+        int deleted = database.execute(
+                "DELETE FROM products WHERE id = ? AND owner_admin_id = ?",
+                id,
+                tenantAccess.requireAdminId(principal));
         if (deleted == 0) {
             throw new IllegalArgumentException("Product not found");
         }
         return Map.of("message", "Product deleted");
+    }
+
+    private void requireCategoryOwned(long categoryId, long adminId) {
+        Number categoryCount = (Number) database.value(
+                """
+                        SELECT COUNT(*)
+                        FROM product_categories
+                        WHERE id = ? AND owner_admin_id = ?
+                        """,
+                categoryId,
+                adminId);
+        if (categoryCount.longValue() == 0) {
+            throw new IllegalArgumentException("Category not found");
+        }
     }
 
     private Product parseAndValidateProduct(String productJson) {

@@ -46,6 +46,7 @@ public class NotificationInboxStore {
                         JOIN roles r ON r.id = admin.role_id AND r.code = 'ADMIN'
                         JOIN retailers retailer ON retailer.id = ?
                         WHERE admin.is_active AND retailer.is_active
+                          AND retailer.owner_admin_id = admin.id
                           AND retailer.deleted_at IS NULL
                         """,
                 outboxId,
@@ -160,7 +161,8 @@ public class NotificationInboxStore {
             long outboxId,
             long productId,
             String productName,
-            String newPrice) {
+            String newPrice,
+            long ownerAdminId) {
         return database.execute(
                 """
                         INSERT INTO notifications(
@@ -178,6 +180,7 @@ public class NotificationInboxStore {
                         JOIN retailers retailer
                           ON retailer.id = retailer_user.retailer_id
                         WHERE retailer_user.is_active AND retailer.is_active
+                          AND retailer.owner_admin_id = ?
                           AND retailer.deleted_at IS NULL
                         """,
                 outboxId,
@@ -185,7 +188,8 @@ public class NotificationInboxStore {
                 newPrice,
                 productId,
                 productName,
-                newPrice);
+                newPrice,
+                ownerAdminId);
     }
 
     @Transactional
@@ -206,6 +210,7 @@ public class NotificationInboxStore {
                         JOIN retailers retailer
                           ON retailer.id = retailer_user.retailer_id
                         WHERE announcement.id = ? AND retailer_user.is_active
+                          AND retailer.owner_admin_id = announcement.created_by
                           AND retailer.is_active AND retailer.deleted_at IS NULL
                         """,
                 outboxId,

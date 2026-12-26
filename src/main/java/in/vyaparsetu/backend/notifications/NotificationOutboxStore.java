@@ -105,13 +105,17 @@ public class NotificationOutboxStore {
                             FROM device_tokens dt
                             JOIN users u ON u.id = dt.user_id
                             JOIN roles r ON r.id = u.role_id
+                            JOIN orders order_record ON order_record.id = ?
+                            JOIN retailers retailer
+                              ON retailer.id = order_record.retailer_id
+                             AND retailer.owner_admin_id = u.id
                             WHERE r.code = 'ADMIN'
                               AND u.is_active
                               AND dt.is_active
                               AND dt.platform = 'ANDROID'
-                            """);
-        } else if ("PRODUCT_PRICE_UPDATED".equals(message.eventType())
-                || "ANNOUNCEMENT".equals(message.eventType())) {
+                            """,
+                    message.aggregateId());
+        } else if ("PRODUCT_PRICE_UPDATED".equals(message.eventType())) {
             rows = database.query(
                     """
                             SELECT dt.fcm_token
@@ -119,12 +123,34 @@ public class NotificationOutboxStore {
                             JOIN users u ON u.id = dt.user_id
                             JOIN roles r ON r.id = u.role_id
                             JOIN retailers retailer ON retailer.id = u.retailer_id
+                            JOIN products product
+                              ON product.id = ?
+                             AND product.owner_admin_id = retailer.owner_admin_id
                             WHERE r.code = 'RETAILER'
                               AND u.is_active
                               AND retailer.is_active
                               AND retailer.deleted_at IS NULL
                               AND dt.is_active
-                            """);
+                            """,
+                    message.aggregateId());
+        } else if ("ANNOUNCEMENT".equals(message.eventType())) {
+            rows = database.query(
+                    """
+                            SELECT dt.fcm_token
+                            FROM device_tokens dt
+                            JOIN users u ON u.id = dt.user_id
+                            JOIN roles r ON r.id = u.role_id
+                            JOIN retailers retailer ON retailer.id = u.retailer_id
+                            JOIN announcements announcement
+                              ON announcement.id = ?
+                             AND announcement.created_by = retailer.owner_admin_id
+                            WHERE r.code = 'RETAILER'
+                              AND u.is_active
+                              AND retailer.is_active
+                              AND retailer.deleted_at IS NULL
+                              AND dt.is_active
+                            """,
+                    message.aggregateId());
         } else if (message.recipientUserId() != null) {
             rows = database.query(
                     """

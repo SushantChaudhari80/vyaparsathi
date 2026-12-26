@@ -1,12 +1,15 @@
 package in.vyaparsetu.backend.admin;
 
 import in.vyaparsetu.backend.persistence.JpaQueryExecutor;
+import in.vyaparsetu.backend.security.AuthPrincipal;
+import in.vyaparsetu.backend.security.TenantAccess;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -34,10 +37,15 @@ public class RetailerController {
 
     private final JpaQueryExecutor database;
     private final PasswordEncoder passwordEncoder;
+    private final TenantAccess tenantAccess;
 
-    public RetailerController(JpaQueryExecutor database, PasswordEncoder passwordEncoder) {
+    public RetailerController(
+            JpaQueryExecutor database,
+            PasswordEncoder passwordEncoder,
+            TenantAccess tenantAccess) {
         this.database = database;
         this.passwordEncoder = passwordEncoder;
+        this.tenantAccess = tenantAccess;
     }
 
     public record Create(
@@ -61,15 +69,20 @@ public class RetailerController {
 
     @PostMapping
     @Transactional
-    public Map<String, Object> create(@Valid @RequestBody Create request) {
+    public Map<String, Object> create(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @Valid @RequestBody Create request) {
+        long adminId = tenantAccess.requireAdminId(principal);
         long retailerId = database.insertAndGetId(
                 """
                         INSERT INTO retailers(
+                            owner_admin_id,
                             business_name, contact_name, mobile_number,
                             village_city, district, address_line1
                         )
-                        VALUES (?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
                         """,
+                adminId,
                 request.businessName(),
                 request.contactName(),
                 request.mobileNumber(),
@@ -100,15 +113,17 @@ public class RetailerController {
     @PutMapping("/{retailerId}")
     @Transactional
     public Map<String, Object> update(
+            @AuthenticationPrincipal AuthPrincipal principal,
             @PathVariable long retailerId,
             @Valid @RequestBody Update request) {
+        long adminId = tenantAccess.requireAdminId(principal);
         int updated = database.execute(
                 """
                         UPDATE retailers
                         SET business_name = ?, contact_name = ?, mobile_number = ?,
                             village_city = ?, district = ?, address_line1 = ?,
                             updated_at = CURRENT_TIMESTAMP
-                        WHERE id = ? AND deleted_at IS NULL
+                        WHERE id = ? AND owner_admin_id = ? AND deleted_at IS NULL
                         """,
                 request.businessName(),
                 request.contactName(),
@@ -116,7 +131,8 @@ public class RetailerController {
                 request.villageCity(),
                 request.district(),
                 request.addressLine1(),
-                retailerId);
+                retailerId,
+                adminId);
         if (updated == 0) {
             throw retailerNotFound();
         }
@@ -129,25 +145,34 @@ public class RetailerController {
                         UPDATE users
                         SET mobile_number = ?, full_name = ?, updated_at = CURRENT_TIMESTAMP
                         WHERE retailer_id = ?
+                          AND EXISTS (
+                              SELECT 1 FROM retailers
+                              WHERE id = users.retailer_id AND owner_admin_id = ?
+                          )
                         """,
                 request.mobileNumber(),
                 fullName,
-                retailerId);
+                retailerId,
+                adminId);
 
         return Map.of("retailerId", retailerId, "message", "Retailer updated");
     }
 
     @PatchMapping("/{retailerId}/reactivate")
     @Transactional
-    public Map<String, Object> reactivate(@PathVariable long retailerId) {
+    public Map<String, Object> reactivate(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @PathVariable long retailerId) {
+        long adminId = tenantAccess.requireAdminId(principal);
         int updated = database.execute(
                 """
                         UPDATE retailers
                         SET is_active = TRUE, deleted_at = NULL,
                             updated_at = CURRENT_TIMESTAMP
-                        WHERE id = ? AND deleted_at IS NOT NULL
+                        WHERE id = ? AND owner_admin_id = ? AND deleted_at IS NOT NULL
                         """,
-                retailerId);
+                retailerId,
+                adminId);
         if (updated == 0) {
             throw retailerNotFound();
         }
@@ -157,23 +182,32 @@ public class RetailerController {
                         UPDATE users
                         SET is_active = TRUE, updated_at = CURRENT_TIMESTAMP
                         WHERE retailer_id = ?
+                          AND EXISTS (
+                              SELECT 1 FROM retailers
+                              WHERE id = users.retailer_id AND owner_admin_id = ?
+                          )
                         """,
-                retailerId);
+                retailerId,
+                adminId);
 
         return Map.of("retailerId", retailerId, "message", "Retailer reactivated");
     }
 
     @DeleteMapping("/{retailerId}")
     @Transactional
-    public Map<String, Object> delete(@PathVariable long retailerId) {
+    public Map<String, Object> delete(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @PathVariable long retailerId) {
+        long adminId = tenantAccess.requireAdminId(principal);
         int updated = database.execute(
                 """
                         UPDATE retailers
                         SET is_active = FALSE, deleted_at = CURRENT_TIMESTAMP,
                             updated_at = CURRENT_TIMESTAMP
-                        WHERE id = ? AND deleted_at IS NULL
+                        WHERE id = ? AND owner_admin_id = ? AND deleted_at IS NULL
                         """,
-                retailerId);
+                retailerId,
+                adminId);
         if (updated == 0) {
             throw retailerNotFound();
         }
@@ -183,29 +217,44 @@ public class RetailerController {
                         UPDATE users
                         SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP
                         WHERE retailer_id = ?
+                          AND EXISTS (
+                              SELECT 1 FROM retailers
+                              WHERE id = users.retailer_id AND owner_admin_id = ?
+                          )
                         """,
-                retailerId);
+                retailerId,
+                adminId);
         database.execute(
                 """
                         UPDATE refresh_tokens
                         SET revoked_at = CURRENT_TIMESTAMP
                         WHERE revoked_at IS NULL
-                          AND user_id IN (SELECT id FROM users WHERE retailer_id = ?)
+                          AND user_id IN (
+                              SELECT id FROM users
+                              WHERE retailer_id = ?
+                                AND EXISTS (
+                                    SELECT 1 FROM retailers
+                                    WHERE id = users.retailer_id AND owner_admin_id = ?
+                                )
+                          )
                         """,
-                retailerId);
+                retailerId,
+                adminId);
 
         return Map.of("retailerId", retailerId, "message", "Retailer deactivated");
     }
 
     @GetMapping
-    public List<Map<String, Object>> list() {
+    public List<Map<String, Object>> list(@AuthenticationPrincipal AuthPrincipal principal) {
         List<Object[]> rows = database.query(
                 """
                         SELECT id, business_name, contact_name, mobile_number,
                                village_city, district, is_active
                         FROM retailers
+                        WHERE owner_admin_id = ?
                         ORDER BY business_name
-                        """);
+                        """,
+                tenantAccess.requireAdminId(principal));
         List<Map<String, Object>> retailers = new ArrayList<>(rows.size());
         for (Object[] row : rows) {
             Map<String, Object> retailer = new LinkedHashMap<>();

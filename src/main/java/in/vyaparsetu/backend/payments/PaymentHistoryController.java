@@ -1,6 +1,7 @@
 package in.vyaparsetu.backend.payments;
 
 import in.vyaparsetu.backend.security.AuthPrincipal;
+import in.vyaparsetu.backend.security.TenantAccess;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
@@ -32,9 +33,13 @@ import java.util.Map;
 public class PaymentHistoryController {
 
     private final PaymentHistoryService paymentHistory;
+    private final TenantAccess tenantAccess;
 
-    public PaymentHistoryController(PaymentHistoryService paymentHistory) {
+    public PaymentHistoryController(
+            PaymentHistoryService paymentHistory,
+            TenantAccess tenantAccess) {
         this.paymentHistory = paymentHistory;
+        this.tenantAccess = tenantAccess;
     }
 
     public record PaymentRequest(
@@ -47,13 +52,15 @@ public class PaymentHistoryController {
 
     @GetMapping("/admin/payments/dues")
     @PreAuthorize("hasRole('ADMIN')")
-    public List<Map<String, Object>> allRetailerDues() {
-        return paymentHistory.allDues();
+    public List<Map<String, Object>> allRetailerDues(
+            @AuthenticationPrincipal AuthPrincipal admin) {
+        return paymentHistory.allDues(tenantAccess.requireAdminId(admin));
     }
 
     @GetMapping("/admin/payments")
     @PreAuthorize("hasRole('ADMIN')")
     public List<Map<String, Object>> adminHistory(
+            @AuthenticationPrincipal AuthPrincipal admin,
             @RequestParam(required = false) Long retailerId,
             @RequestParam(required = false) LocalDate from,
             @RequestParam(required = false) LocalDate to,
@@ -61,12 +68,19 @@ public class PaymentHistoryController {
             @RequestParam(defaultValue = "0") int offset) {
         validateDateRange(from, to);
         validatePagination(limit, offset);
-        return paymentHistory.history(retailerId, from, to, limit, offset);
+        return paymentHistory.history(
+                retailerId,
+                tenantAccess.requireAdminId(admin),
+                from,
+                to,
+                limit,
+                offset);
     }
 
     @GetMapping("/admin/retailers/{retailerId}/payments")
     @PreAuthorize("hasRole('ADMIN')")
     public List<Map<String, Object>> adminRetailerHistory(
+            @AuthenticationPrincipal AuthPrincipal admin,
             @PathVariable long retailerId,
             @RequestParam(required = false) LocalDate from,
             @RequestParam(required = false) LocalDate to,
@@ -74,13 +88,23 @@ public class PaymentHistoryController {
             @RequestParam(defaultValue = "0") int offset) {
         validateDateRange(from, to);
         validatePagination(limit, offset);
-        return paymentHistory.history(retailerId, from, to, limit, offset);
+        return paymentHistory.history(
+                retailerId,
+                tenantAccess.requireAdminId(admin),
+                from,
+                to,
+                limit,
+                offset);
     }
 
     @GetMapping("/admin/retailers/{retailerId}/payments/dues")
     @PreAuthorize("hasRole('ADMIN')")
-    public Map<String, Object> adminRetailerDues(@PathVariable long retailerId) {
-        return paymentHistory.dues(retailerId);
+    public Map<String, Object> adminRetailerDues(
+            @AuthenticationPrincipal AuthPrincipal admin,
+            @PathVariable long retailerId) {
+        return paymentHistory.dues(
+                retailerId,
+                tenantAccess.requireAdminId(admin));
     }
 
     @PostMapping("/admin/retailers/{retailerId}/payments")
@@ -92,6 +116,7 @@ public class PaymentHistoryController {
         return paymentHistory.collectForRetailer(
                 retailerId,
                 admin.userId(),
+                tenantAccess.requireAdminId(admin),
                 request.amount(),
                 request.paymentMethod(),
                 request.paymentDate(),

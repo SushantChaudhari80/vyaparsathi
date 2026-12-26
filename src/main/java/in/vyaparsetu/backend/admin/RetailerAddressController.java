@@ -2,6 +2,7 @@ package in.vyaparsetu.backend.admin;
 
 import in.vyaparsetu.backend.persistence.JpaQueryExecutor;
 import in.vyaparsetu.backend.security.AuthPrincipal;
+import in.vyaparsetu.backend.security.TenantAccess;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -31,9 +32,11 @@ import java.util.Map;
 public class RetailerAddressController {
 
     private final JpaQueryExecutor database;
+    private final TenantAccess tenantAccess;
 
-    public RetailerAddressController(JpaQueryExecutor database) {
+    public RetailerAddressController(JpaQueryExecutor database, TenantAccess tenantAccess) {
         this.database = database;
+        this.tenantAccess = tenantAccess;
     }
 
     public record AddressRequest(
@@ -95,16 +98,20 @@ public class RetailerAddressController {
 
     @GetMapping("/admin/retailers/{retailerId}/addresses")
     @PreAuthorize("hasRole('ADMIN')")
-    public List<Map<String, Object>> adminAddresses(@PathVariable long retailerId) {
-        ensureRetailerExists(retailerId);
+    public List<Map<String, Object>> adminAddresses(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @PathVariable long retailerId) {
+        ensureRetailerExists(principal, retailerId);
         return listAddresses(retailerId);
     }
 
     @GetMapping("/admin/retailers/{retailerId}/addresses/{addressId}")
     @PreAuthorize("hasRole('ADMIN')")
     public Map<String, Object> adminAddress(
+            @AuthenticationPrincipal AuthPrincipal principal,
             @PathVariable long retailerId,
             @PathVariable long addressId) {
+        ensureRetailerExists(principal, retailerId);
         return getAddress(retailerId, addressId);
     }
 
@@ -112,9 +119,10 @@ public class RetailerAddressController {
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
     public Map<String, Object> createAdminAddress(
+            @AuthenticationPrincipal AuthPrincipal principal,
             @PathVariable long retailerId,
             @Valid @RequestBody AddressRequest request) {
-        ensureRetailerExists(retailerId);
+        ensureRetailerExists(principal, retailerId);
         return createAddress(retailerId, request);
     }
 
@@ -122,9 +130,11 @@ public class RetailerAddressController {
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
     public Map<String, Object> updateAdminAddress(
+            @AuthenticationPrincipal AuthPrincipal principal,
             @PathVariable long retailerId,
             @PathVariable long addressId,
             @Valid @RequestBody AddressRequest request) {
+        ensureRetailerExists(principal, retailerId);
         return updateAddress(retailerId, addressId, request);
     }
 
@@ -132,8 +142,10 @@ public class RetailerAddressController {
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
     public Map<String, Object> deleteAdminAddress(
+            @AuthenticationPrincipal AuthPrincipal principal,
             @PathVariable long retailerId,
             @PathVariable long addressId) {
+        ensureRetailerExists(principal, retailerId);
         return deactivateAddress(retailerId, addressId);
     }
 
@@ -263,13 +275,10 @@ public class RetailerAddressController {
                 exceptAddressId);
     }
 
-    private void ensureRetailerExists(long retailerId) {
-        Number count = (Number) database.value(
-                "SELECT COUNT(*) FROM retailers WHERE id = ? AND deleted_at IS NULL",
+    private void ensureRetailerExists(AuthPrincipal principal, long retailerId) {
+        tenantAccess.requireOwnedRetailer(
+                tenantAccess.requireAdminId(principal),
                 retailerId);
-        if (count.longValue() == 0) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Retailer not found");
-        }
     }
 
     private static long requireRetailerId(AuthPrincipal principal) {

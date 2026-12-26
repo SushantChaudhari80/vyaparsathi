@@ -1,6 +1,6 @@
 # VyaparSetu Backend
 
-Spring Boot REST backend for the single-distributor / multiple-retailer application.
+Spring Boot REST backend for a multi-admin, multi-retailer application.
 
 ## Stack
 - Java 21, Spring Boot 3.5.7, Maven
@@ -15,6 +15,7 @@ Spring Boot REST backend for the single-distributor / multiple-retailer applicat
 | Method | Endpoint | Access |
 |---|---|---|
 | POST | `/api/v1/setup/bootstrap-admin` | One-time bootstrap secret |
+| POST | `/api/v1/admin/admins` | ADMIN |
 | POST | `/api/v1/auth/login` | Public |
 | POST | `/api/v1/auth/refresh` | Public |
 | POST | `/api/v1/auth/logout` | Public |
@@ -80,7 +81,7 @@ curl -X POST http://localhost:8080/api/v1/setup/bootstrap-admin \
  -d '{"mobileNumber":"9999999999","fullName":"Distributor Admin","password":"ChangeMe123!"}'
 ```
 
-The endpoint refuses to create another admin once one exists. Remove the bootstrap secret from the environment after setup. Login:
+The endpoint creates only the first admin. That admin can create additional admin accounts with `POST /api/v1/admin/admins`; the request body uses the same `mobileNumber`, `fullName`, and `password` fields. Remove the bootstrap secret from the environment after initial setup. Login remains unchanged:
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/auth/login \
@@ -159,6 +160,13 @@ The announcement and per-retailer inbox entries are stored transactionally;
 the existing notification worker sends its Firebase push to active retailer
 devices and retries failed delivery.
 
+Each admin owns an independent product catalogue, categories, and retailers.
+Retailer accounts and orders are scoped to their owning admin; requests never
+choose a tenant ID from client input. Existing records are assigned to the
+first existing admin by Flyway migration. If the database had no admin when
+the migration ran, the first bootstrap admin claims any unowned legacy records.
+Existing API routes and response formats remain unchanged.
+
 ## Create retailer (ADMIN token required)
 
 ```bash
@@ -181,7 +189,8 @@ tokens.
 Create categories using `/api/v1/admin/categories`, then create products using `/api/v1/admin/products`. Unit IDs are seeded by migration: 1 kg, 2 bag, 3 piece, 4 packet, 5 litre, 6 metric tonne. Suggested categories include Hardware, Cattle Feed, Shengdana Pend, Goli Pend and Sarki.
 
 ## Business rules
-- One distributor; multiple retailer accounts.
+- Multiple isolated admin workspaces; each admin manages only their products,
+  categories, retailers, orders, payments, and retailer notifications.
 - Device tokens are managed under the authenticated user's identity.
 - Common selling price for every retailer.
 - COD only; no inventory or stock deduction module.
@@ -202,6 +211,10 @@ Create categories using `/api/v1/admin/categories`, then create products using `
   account.
 - Order placement, status changes, and per-order payment updates write
   notification events to `notification_outbox` in the same transaction.
+- HikariCP defaults to a 30-connection pool and can be tuned with `DB_POOL_SIZE`.
+  Capacity for 100 concurrent users or 100 requests per second must be verified
+  against the deployment's PostgreSQL connection limit and infrastructure with
+  representative load tests; a pool setting alone is not a throughput guarantee.
 
 Existing order balances are migrated into the payment ledger as one
 `OTHER`-method opening entry per order with a non-zero paid amount. The original
