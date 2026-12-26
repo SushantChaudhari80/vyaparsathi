@@ -71,6 +71,10 @@ Place the service-account JSON at the path above, set `DB_PASSWORD`,
 backend container and sets `GOOGLE_APPLICATION_CREDENTIALS` to that path. The
 credential is excluded from Git and the packaged JAR.
 
+The Docker build retries Maven dependency downloads once after a 20-second
+delay and configures Maven HTTP retry handling for transient Maven Central
+HTTP 429 responses.
+
 ## Create initial distributor admin
 Set `APP_BOOTSTRAP_SECRET` before starting the service. Then call:
 
